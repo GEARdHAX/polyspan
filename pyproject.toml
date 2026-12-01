@@ -1,0 +1,24 @@
+# Tool configuration only (this project is run as scripts, not installed as a package).
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "allow_send_email_method: lets one test call GmailService.send_email against a FAKE Gmail service (all other tests are blocked from it)",
+]
+
+[tool.coverage.run]
+source = ["services", "main", "config"]
+omit = ["tests/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["data", "logs", "assets"]
+
+[tool.ruff.lint]
+# Start with the rules that find real bugs (pyflakes F, pycodestyle errors E/W); tighten later.
+select = ["E", "F", "W"]

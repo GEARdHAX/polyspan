@@ -1,0 +1,7 @@
+# Runtime dependencies (direct imports of this project), pinned to the versions the test suite was run with.
+# Tested with Python 3.13. Transitive dependencies are resolved by pip; for a full lock use `pip freeze`.
+google-api-python-client==2.188.0
+google-auth==2.41.1
+google-auth-httplib2==0.3.0
+google-auth-oauthlib==1.2.3
+python-dotenv==1.2.4

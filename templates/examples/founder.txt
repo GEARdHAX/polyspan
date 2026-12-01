@@ -1,0 +1,15 @@
+Hi {{Founders_Name}},
+
+I'll keep this short, because I know founders read their own email.
+
+I've been following what {{Company_Name}} is building. {{One_Specific_Thing_About_Their_Product_Or_Mission}} stood out to me, and teams at your stage need people who can own work end to end.
+
+I'm a {{Job_Role}} based in {{Location}}. Most recently I {{One_Concrete_Achievement_With_A_Number}}.
+
+I'd welcome 15 minutes to talk about how I could help {{Company_Name}}.
+
+My resume is attached. If now isn't the right time, no problem at all.
+
+Best,
+
+[Your Name] · [Your Phone] · https://www.linkedin.com/in/your-profile/

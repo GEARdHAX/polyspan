@@ -1,0 +1,11 @@
+Hi {{Name}},
+
+I know there may not be a {{Job_Role}} opening posted right now. I'm writing anyway, because growing teams often need someone before they get around to posting the role.
+
+I noticed {{Something_Specific_A_Recent_Launch_Funding_News_Or_A_Gap_You_Could_Fill}}. That's the kind of work I enjoy: at {{Previous_Company}} I {{One_Concrete_Achievement_With_A_Number}}.
+
+If a role like this opens in the coming months, I'd love to be considered. My resume is attached, and I'm based in {{Location}}, happy to talk whenever it's useful.
+
+Kind regards,
+
+[Your Name] · [Your Phone] · https://www.linkedin.com/in/your-profile/

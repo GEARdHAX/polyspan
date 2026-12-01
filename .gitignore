@@ -1,0 +1,53 @@
+# Secrets / credentials (never commit)
+.env
+.env.*
+!.env.example
+!.env.dev.example
+credentials.json
+token.json
+client_secret*.json
+*.pem
+
+# Personal files and runtime data
+assets/*.pdf
+logs/
+reports/
+seen.json
+sheet_backup*.json
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local tracking database (contains recipients and event history)
+data/
+
+# AI-assistant files: never committed or pushed
+.claude/
+.claude*
+CLAUDE.md
+CLAUDE.local.md
+.mcp.json
+
+# Your sheet configuration (tab names and headers); the tracked example is tab_mapping.example.json
+tab_mapping.json
+
+# YOUR templates (private). Copy the samples from templates/examples/ into templates/ and edit them there.
+templates/*.txt
+
+# Test / lint output
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.ruff_cache/
+.anthropic/

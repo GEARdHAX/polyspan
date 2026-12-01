@@ -1,0 +1,11 @@
+Hi {{Recruiters_Name}},
+
+I saw that {{Company_Name}} is hiring for a {{Job_Role}}, and I'd rather reach out to you directly than let my application sit in a portal queue.
+
+I'm a {{Job_Role}} with hands-on experience in {{Key_Skill_1}} and {{Key_Skill_2}}. In my last role at {{Previous_Company}}, I {{One_Concrete_Achievement_With_A_Number}}.
+
+My resume is attached. If someone else on your team is the right person for this, I'd be grateful if you could point me to them.
+
+Thank you for your time,
+
+[Your Name] · [Your Phone] · https://www.linkedin.com/in/your-profile/

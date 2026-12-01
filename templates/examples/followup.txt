@@ -1,0 +1,11 @@
+Hi {{Name}},
+
+I wanted to bring my earlier note back to the top of your inbox, since messages get buried quickly.
+
+Since I last wrote, I {{One_New_Thing_A_Project_You_Shipped_A_Certification_Or_A_Relevant_Idea_For_Their_Company}}. I'm still very interested in the {{Job_Role}} opportunity at {{Company_Name}}.
+
+If the timing isn't right or the role is filled, a one-line reply would be appreciated and I'll stop following up.
+
+Thanks again,
+
+[Your Name] · [Your Phone]
