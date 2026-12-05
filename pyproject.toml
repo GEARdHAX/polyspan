@@ -7,7 +7,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["services", "main", "config"]
+source = ["services", "main", "config", "backend"]
 omit = ["tests/*"]
 
 [tool.coverage.report]
@@ -22,3 +22,6 @@ extend-exclude = ["data", "logs", "assets"]
 [tool.ruff.lint]
 # Start with the rules that find real bugs (pyflakes F, pycodestyle errors E/W); tighten later.
 select = ["E", "F", "W"]
+
+[tool.ruff.format]
+quote-style = "single"

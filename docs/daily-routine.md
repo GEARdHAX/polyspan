@@ -104,7 +104,10 @@ Run these in PowerShell from the project folder. Without `-Install` they only pr
 | `Start-ScheduledTask -TaskName Polyspan-Refresh` | Run the refresh once, right now. (Also `Polyspan-Tracker`.) |
 | `Get-ScheduledTask -TaskName Polyspan-Refresh` | Show the task (State: Ready / Running). |
 
-### Tailscale (the public address for open tracking)
+### Tailscale Funnel (only if you use it for optional open tracking)
+
+Tracking is optional and off by default. Tailscale Funnel is one way to publish the tracking address (see
+[tracking-setup.md](tracking-setup.md)). Skip this table if you do not use it.
 
 Use the full path in a normal prompt: `"C:\Program Files\Tailscale\tailscale.exe" <command>`.
 
@@ -197,6 +200,14 @@ Statuses only move forward. Anything else you type (`UNSUBSCRIBED`, `DO_NOT_TRAC
 * **"UNCERTAIN SEND"**: Gmail may or may not have sent it. Check your Sent folder, then `track resolve`. Never re-send blindly.
 * **A row shows `SKIP_*`**: the reason is in the name (`SKIP_MISSING_FIELDS`, `SKIP_INVALID_EMAIL`, `SKIP_REPLIED_ELSEWHERE`, ...). The "NEEDS YOUR ATTENTION" section tells you the fix.
 * **Statuses stopped updating**: run the refresh `-Status` command above. If the result code is not `0`, read the last lines of `logs\refresh.log`.
-* **"tracking address: NOT REACHABLE"** in the daily report: Tailscale is disconnected. With click tracking on, `daily --send` and `send` refuse to run until it answers (links would be dead). Open the Tailscale app and connect (or run `tailscale up`; as Administrator, `Restart-Service Tailscale`), then check `tailscale funnel status`. If it says "No serve config", run `tailscale funnel --bg 8787`. Or set `TRACKING_CLICKS=false` to send without click links.
-* **No opens are being recorded**: check `tailscale funnel status`, `install_tracker_task.ps1 -Status`, and that the PC was on.
+* **"tracking address: NOT REACHABLE"** in the daily report: the tracking server, or the tunnel or host behind `TRACKING_BASE_URL`, is down. With click tracking on, `daily --send` and `send` refuse to run until it answers (links would be dead). Check:
+  1. the tracking server is running (`install_tracker_task.ps1 -Status`);
+  2. `TRACKING_BASE_URL/healthz` answers `ok`.
+
+  Then reconnect your tunnel or host. With Tailscale Funnel: connect the Tailscale app or run `tailscale up`, then check `tailscale funnel status`; if it says "No serve config", run `tailscale funnel --bg 8787`. Or set `TRACKING_CLICKS=false` to send without click links.
+* **No opens are being recorded**: check:
+  - tracking is on (`TRACKING_ENABLED=true`);
+  - the server is running (`install_tracker_task.ps1 -Status`);
+  - `TRACKING_BASE_URL/healthz` answers `ok`;
+  - the PC was on.
 * **Google sign-in expired**: `python run.py tabs` signs you in again.

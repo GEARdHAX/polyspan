@@ -1,12 +1,13 @@
 import json
 import os
 from services.logger import get_logger
+from services.paths import resolve
 
 logger = get_logger(__name__)
 
 class TrackingService:
     def __init__(self, stats_file='logs/execution_stats.json'):
-        self.stats_file = stats_file
+        self.stats_file = resolve(stats_file)
         self.stats = self._load()
 
     def _load(self):

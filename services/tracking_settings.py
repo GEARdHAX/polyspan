@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 from services.envfile import load_env
+from services.paths import resolve
 
 load_env()
 
@@ -37,7 +38,7 @@ def load_settings(env=None):
         enabled=_bool(env.get('TRACKING_ENABLED')),
         track_clicks=_bool(env.get('TRACKING_CLICKS'), True),
         base_url=(env.get('TRACKING_BASE_URL') or '').strip().rstrip('/'),
-        db_path=env.get('TRACKING_DB_PATH') or 'data/tracking.db',
+        db_path=resolve(env.get('TRACKING_DB_PATH') or 'data/tracking.db'),   # relative to the Polyspan home
         host=env.get('TRACKING_HOST') or '127.0.0.1',
         port=int(env.get('TRACKING_PORT') or 8787),
         trust_proxy=_bool(env.get('TRACKING_TRUST_PROXY')),

@@ -35,6 +35,29 @@ class EmailTemplateService:
                         found.append(name)
         return found
 
+    def send_problems(self, names=()):
+        """Reasons a real send must not start; an empty list means the templates are ready.
+
+        `names` are the template names mapped in tab_mapping.json. Each needs `<name>.txt` and `<name>_subject.txt`.
+        Checking all of them up front means a missing file can never stop a run halfway, after earlier tabs have
+        already been sent. Any template that still contains sample text (see find_unedited) also blocks.
+        """
+        problems = []
+        missing = []
+        for name in dict.fromkeys(names):
+            if not name:
+                problems.append("a tab in tab_mapping.json has no template name")
+                continue
+            for filename in (f"{name}.txt", f"{name}_subject.txt"):
+                if not os.path.isfile(os.path.join(self.templates_dir, filename)):
+                    missing.append(filename)
+        if missing:
+            problems.append(f"these templates are missing: {', '.join(missing)}")
+        unedited = self.find_unedited()
+        if unedited:
+            problems.append(f"these templates still contain sample text ([Your ...]): {', '.join(unedited)}")
+        return problems
+
     def render(self, template, context):
         missing = []
         for key, value in context.items():

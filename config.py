@@ -1,17 +1,19 @@
 import os
 
 from services.envfile import load_env
+from services.paths import resolve
 
 # Reads `.env` (or the file named by POLYSPAN_ENV_FILE, e.g. `.env.dev`). Defaults below are the SAFE ones:
 # nothing is sent unless DRY_RUN=false AND ENABLE_EMAIL_SENDING=true are both set explicitly.
 load_env()
 
 GOOGLE_SHEET_ID = os.getenv("GOOGLE_SHEET_ID")
-GOOGLE_CREDENTIALS_FILE = os.getenv("GOOGLE_CREDENTIALS_FILE", "credentials.json")
-GMAIL_TOKEN_FILE = os.getenv("GMAIL_TOKEN_FILE", "token.json")
-RESUME_PATH = os.getenv("RESUME_PATH", "assets/resume.pdf")
+# Relative paths are resolved against the Polyspan home (services/paths.py), not the working directory.
+GOOGLE_CREDENTIALS_FILE = resolve(os.getenv("GOOGLE_CREDENTIALS_FILE", "credentials.json"))
+GMAIL_TOKEN_FILE = resolve(os.getenv("GMAIL_TOKEN_FILE", "token.json"))
+RESUME_PATH = resolve(os.getenv("RESUME_PATH", "assets/resume.pdf"))
 # Folder with YOUR templates (git-ignored). Start from the neutral samples in templates/examples/.
-TEMPLATES_DIR = os.getenv("TEMPLATES_DIR", "templates")
+TEMPLATES_DIR = resolve(os.getenv("TEMPLATES_DIR", "templates"))
 
 # Safety locks
 DRY_RUN = os.getenv("DRY_RUN", "true").lower() == "true"

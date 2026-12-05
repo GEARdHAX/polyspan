@@ -1,12 +1,13 @@
 import os
 import json
 from services.logger import get_logger
+from services.paths import resolve
 
 logger = get_logger(__name__)
 
 class DuplicatePreventionService:
     def __init__(self, tracking_file='logs/tracking.json'):
-        self.tracking_file = tracking_file
+        self.tracking_file = resolve(tracking_file)
         self.sent = self._load()
 
     def _load(self):

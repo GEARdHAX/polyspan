@@ -300,7 +300,11 @@ class RunLockTests(unittest.TestCase):
         p = os.path.join(tempfile.mkdtemp(), 'x.lock')
         code = ("import sys,time;sys.path.insert(0,%r);from services.run_lock import RunLock;"
                 "l=RunLock(%r);print('held' if l.acquire() else 'busy',flush=True);time.sleep(120)") % (ROOT, p)
-        child = subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE, text=True)
+        # A Windows virtual environment's python.exe is a launcher that runs the real interpreter as a child process,
+        # so Popen.pid would be the launcher's and killing it would not free the lock. run_lock needs only the
+        # standard library, so start the base interpreter directly.
+        python = getattr(sys, '_base_executable', None) or sys.executable
+        child = subprocess.Popen([python, '-c', code], stdout=subprocess.PIPE, text=True)
         try:
             self.assertEqual(child.stdout.readline().strip(), 'held')
             mine = RunLock(p)

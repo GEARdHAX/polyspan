@@ -12,10 +12,13 @@ from services.duplicate_prevention_service import DuplicatePreventionService
 
 logger = get_logger(__name__)
 
+from services.paths import resolve
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-LOCK_PATH = os.path.join(BASE_DIR, 'data', 'polyspan.lock')   # one Gmail/Sheet/DB job at a time
-REFRESH_LOG = os.path.join(BASE_DIR, 'logs', 'refresh.log')
-DAILY_LOG = os.path.join(BASE_DIR, 'logs', 'daily.log')
+# Every file below lives in the Polyspan home (POLYSPAN_HOME, default: this folder); see services/paths.py.
+LOCK_PATH = resolve(os.path.join('data', 'polyspan.lock'))   # one Gmail/Sheet/DB job at a time
+REFRESH_LOG = resolve(os.path.join('logs', 'refresh.log'))
+DAILY_LOG = resolve(os.path.join('logs', 'daily.log'))
 
 def validate_configs():
     """Validate required configuration files."""
@@ -41,30 +44,40 @@ def build_store(settings=None):
     settings = settings or load_settings()
     store = TrackingStore(settings.db_path, min_delay=settings.open_min_delay_seconds)
     store.init()
-    store.import_legacy('logs/tracking.json')  # idempotent: keeps pre-existing sends covered
+    store.import_legacy(resolve('logs/tracking.json'))  # idempotent: keeps pre-existing sends covered
     return store, settings
 
-def guard_templates(templates, send):
-    """Real sends refuse to start while a template still contains sample text such as [Your Name]."""
-    unedited = templates.find_unedited() if send else []
-    if unedited:
-        raise SystemExit(f"NOT SENDING: these templates still contain sample text ([Your ...]): {', '.join(unedited)}. "
-                         f"Edit them in {templates.templates_dir}/ first.")
+def guard_templates(templates, send, names=()):
+    """Real sends refuse to start while a mapped template is missing or a template still contains sample text."""
+    problems = templates.send_problems(names) if send else []
+    if problems:
+        raise SystemExit(f"NOT SENDING: {'; '.join(problems)}. Fix them in {templates.templates_dir}/ first "
+                         f"(the samples are in templates/examples/). Nothing was sent.")
 
 
-def build_outreach(send, need_read=False):
+def template_names(cfg):
+    """The template name of every tab in tab_mapping.json, in order."""
+    return [tcfg.get('template', '') for tcfg in cfg['tabs'].values()]
+
+
+def build_outreach(send, need_read=False, guard=None):
+    """Build the outreach pipeline. `guard` runs the send-time template checks; it defaults to `send`.
+
+    `daily --send` builds a non-sending outreach (it plans first and switches sending on later), so it passes
+    guard=True when the locks are open. The check runs before sign-in, the database or any Google call.
+    """
     from services.gmail_service import GmailService
     from services.google_sheets_service import GoogleSheetsService
     from services.outreach_service import OutreachService, load_mapping
     from services.status_sync import SheetStatusWriter
     from services.gmail_service import SCOPES_WITH_READ
     templates = EmailTemplateService(TEMPLATES_DIR)
-    guard_templates(templates, send)
+    cfg = load_mapping()
+    guard_templates(templates, send if guard is None else guard, template_names(cfg))
     store, settings = build_store()
     # real sends also read Gmail (refresh-before-send), so they use the wider scope set
     gmail = GmailService(GOOGLE_CREDENTIALS_FILE, GMAIL_TOKEN_FILE, scopes=SCOPES_WITH_READ if (send or need_read) else None)
     sheets = GoogleSheetsService(gmail.creds)
-    cfg = load_mapping()
     writer = SheetStatusWriter(sheets, cfg, GOOGLE_SHEET_ID)
     return sheets, OutreachService(
         sheets, gmail, templates, DuplicatePreventionService(), TrackingService(),
@@ -211,7 +224,7 @@ def print_results(results, full=0):
 
 def main():
     parser = argparse.ArgumentParser(description="Email Outreach Automation CLI")
-    parser.add_argument('mode', choices=['preview', 'send', 'report', 'validate', 'tabs', 'fix-headers', 'replies', 'bounces', 'track', 'colors', 'refresh', 'daily', 'resend', 'clear-bounced'], help="Execution mode")
+    parser.add_argument('mode', choices=['preview', 'send', 'report', 'validate', 'tabs', 'fix-headers', 'replies', 'bounces', 'track', 'colors', 'refresh', 'daily', 'resend', 'clear-bounced', 'db'], help="Execution mode")
     parser.add_argument('sub', nargs='?', help='track: init|serve|ingest|sync|report|uncertain|resolve')
     parser.add_argument('--full', type=int, default=0, metavar='N',
                         help="preview: print complete rendered emails for the first N previewable rows per tab")
@@ -358,7 +371,8 @@ def main():
         # The whole daily routine: refresh -> dashboard -> plan -> attention list -> (optional) send.
         from services.daily import DEFAULT_LIMIT, run_daily
         locks_open = (not DRY_RUN) and ENABLE_EMAIL_SENDING
-        _, outreach = build_outreach(send=False, need_read=True)
+        # Same template checks as `send`, whenever this run may send (it switches sending on after the plan).
+        _, outreach = build_outreach(send=False, need_read=True, guard=args.send and locks_open)
         result = run_daily(outreach, outreach.cfg, LOCK_PATH, DAILY_LOG, send=args.send,
                            limit=args.limit if args.limit else DEFAULT_LIMIT, assume_yes=args.yes,
                            locks_open=locks_open, interactive=sys.stdin.isatty(), days=args.days)
@@ -462,7 +476,7 @@ def main():
         try:
             stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
             result = apply_plan(sheets.service, sheets, GOOGLE_SHEET_ID, cfg, store, planned,
-                                os.path.join(BASE_DIR, 'data', f'backup-clear-bounced-{stamp}'))
+                                resolve(os.path.join('data', f'backup-clear-bounced-{stamp}')))
         except Exception as e:
             print(f"NOT CLEARING: {type(e).__name__}: {e}")
             sys.exit(1)
@@ -472,6 +486,12 @@ def main():
         print(f"backup of every tab: data/backup-clear-bounced-{stamp}/")
         if not result['verified']:
             sys.exit(1)
+
+    elif args.mode == 'db':
+        # Database schema: `db status` (read-only) or `db migrate [--apply]` (preview unless --apply). Never sends.
+        from backend.cli import handle_db
+        from services.tracking_settings import load_settings
+        sys.exit(handle_db(args.sub, args.apply, load_settings().db_path))
 
     elif args.mode == 'report':
         logger.info("Generating report...")

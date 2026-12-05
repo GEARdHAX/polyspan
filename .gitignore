@@ -51,3 +51,11 @@ htmlcov/
 coverage.xml
 .ruff_cache/
 .anthropic/
+
+# Website (apps/web): dependencies, build output and generated files. Local env files are covered by .env.* above.
+node_modules/
+apps/web/.next/
+apps/web/out/
+*.tsbuildinfo
+apps/web/next-env.d.ts
+.vercel/

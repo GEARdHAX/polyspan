@@ -3,6 +3,43 @@
 Last verified against the code: 2026-12-01. Items that are not implemented are listed explicitly in
 [Not implemented](#not-implemented).
 
+> **Changes since 2026-12-01 (not yet worked into the sections below, task H13):**
+> - Every file location is resolved against the Polyspan home (`POLYSPAN_HOME`, default: the project folder), not the
+>   working directory: see `services/paths.py`. Paths such as `data/tracking.db` and `logs/` below are relative to it.
+> - A versioned migration system exists (`backend/infrastructure/`, `python run.py db status|migrate`), so section 7's
+>   "there is no migration system" is outdated. The legacy sender still does not run the migrations itself.
+> - An untested draft of a campaign layer exists in `backend/application/`, `backend/integrations/` and `backend/jobs/`.
+>   See [CONTRIBUTOR_HANDOFF.md](CONTRIBUTOR_HANDOFF.md).
+
+## Repository layout
+
+The repository holds one product with independently built applications. Nothing below was moved: the Python paths
+are the same as before the website was added.
+
+```text
+polyspan/
+├── run.py, main.py, config.py   command-line entry points and settings (Python 3.13)
+├── services/                    the working engine (sections 1-9 below)
+├── backend/                     migrations and template engine (tested) + application draft (untested)
+├── tests/                       pytest suite for the Python code
+├── scripts/                     Windows scheduled-task installers
+├── apps/
+│   └── web/                     project website: Next.js static export (Node.js only)
+├── docs/                        authoritative documentation
+└── assets/                      the logo (brand.png); personal files such as a resume stay git-ignored
+```
+
+- **Python tool:** installed with `pip install -r requirements-dev.txt`, tested with `python -m pytest`. It does not
+  need Node.js.
+- **Website (`apps/web`):** installed with `npm ci`, checked with `npm run check`, built to static files in
+  `apps/web/out/`. It does not need Python, has no server code, and never talks to the Python tool or to Google. It
+  is checked by `.github/workflows/web.yml`, which runs only when website files change. Details:
+  [apps/web/README.md](../apps/web/README.md).
+- **Desktop app:** not started. The proposal is in [design/desktop-architecture.md](design/desktop-architecture.md);
+  it would become `apps/desktop/` when code exists.
+- There is no root `package.json` and no workspace tool: with one JavaScript application there is nothing to
+  coordinate.
+
 ## 1. Overview
 
 Polyspan is a single-process Python 3 command-line application (about 3,800 lines of non-test
@@ -34,7 +71,7 @@ flowchart LR
     TRK[tracking_server.py<br/>HTTP :8787] --> STORE
     TASKS[Windows Task Scheduler<br/>scripts/*.ps1] --> CLI
     TASKS --> TRK
-    NET[Tailscale Funnel<br/>public HTTPS] --> TRK
+    NET["HTTPS tunnel or host<br/>(optional, your choice)"] --> TRK
 ```
 
 ## 2. Startup and commands
@@ -114,7 +151,9 @@ bounce_temp, `dedupe_key` UNIQUE). All queries use parameter binding. Schema is 
 `services/tracking_server.py` is a stdlib `ThreadingHTTPServer`: `GET /o/<id>.gif` (open pixel),
 `GET /c/<id>` (click redirect, only to URLs registered for that message, so no open redirect),
 `GET /healthz`. It has an in-memory rate limit and no authentication (it must be reachable by recipients).
-The address is published through Tailscale Funnel when enabled; the server binds locally.
+Tracking is optional and off by default. When it is on, you publish the server at a public HTTPS address of your
+choice. That can be a tunnel such as Tailscale Funnel or Cloudflare Tunnel, or your own reverse proxy. The server
+itself binds locally. See [tracking-setup.md](tracking-setup.md).
 
 ## 9. Background processing
 

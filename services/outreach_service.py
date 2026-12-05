@@ -23,6 +23,7 @@ from email.errors import MessageError
 from googleapiclient.errors import HttpError
 
 from services.logger import get_logger
+from services.paths import resolve
 
 logger = get_logger(__name__)
 
@@ -34,6 +35,7 @@ def _norm(s):
 
 
 def load_mapping(path='tab_mapping.json'):
+    path = resolve(path)
     if not os.path.isfile(path):
         raise FileNotFoundError(f"{path} not found. Copy tab_mapping.example.json to {path} and put your exact "
                                 f"tab names and column headers in it.")

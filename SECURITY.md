@@ -14,6 +14,21 @@ the latest commit.
 > "Use the **Report a vulnerability** button on the Security tab", or add a security contact address here.
 > Until that is done, no private reporting channel exists. **[SECURITY CONTACT - not yet configured]**
 
+If no private channel is listed above when you read this, do **not** post details anywhere public. Open an issue
+titled "Security contact request" that contains no technical details, and wait for the maintainer to give you a
+private way to send the report.
+
+### What counts as a security problem
+
+Examples (not a complete list):
+
+- any way to send email while `DRY_RUN=true` or `ENABLE_EMAIL_SENDING=false`, or to send the same message twice;
+- a way to leak OAuth tokens, client secrets or the contents of `.env` (in logs, errors or output);
+- header injection or address validation bypasses in outgoing messages;
+- template input that executes code or reads files;
+- the tracking server exposing data or accepting writes it should not;
+- tests or tools that can reach real Google services or real recipients.
+
 When you report, please include a description, the affected file or command, steps to reproduce, and the impact
 you see. We aim to acknowledge reports within a few days and to fix confirmed issues as soon as we reasonably can,
 but this is a volunteer project and we cannot promise a fixed timeline.

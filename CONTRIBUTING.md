@@ -1,7 +1,11 @@
 # Contributing to Polyspan
 
-Thank you for helping! This guide is for beginners and experienced developers alike. Please also read our
-[Code of Conduct](CODE_OF_CONDUCT.md).
+Thank you for helping. Polyspan welcomes contributors of every experience level, from a first documentation fix to
+the desktop application. Please read the [Code of Conduct](CODE_OF_CONDUCT.md) first.
+
+Polyspan is **not finished**. Part of the code is tested and works; part of it is an untested draft. Read
+[Current development status](README.md#current-development-status) in the README before you start, so you know which code
+you can rely on.
 
 > ## AI-assisted contributions: please read
 >
@@ -27,75 +31,207 @@ Thank you for helping! This guide is for beginners and experienced developers al
 >
 > **Unreviewed AI output will be closed without review.** Maintainers may ask you to explain any line of your
 > change; if you cannot, the PR will not be merged.
+>
+> **Write your own messages.** Issue comments, notes to maintainers and replies to code review must be in your own
+> words, not generated text. We want to hear from you.
 
-## Getting started
+## Ground rules
 
-1. **Fork** the repository on GitHub and **clone your fork**:
-   ```bash
-   git clone https://github.com/<your-username>/polyspan.git
-   cd polyspan
-   ```
-2. **Create a virtual environment and install dependencies** (Python 3.13 is what the tests run on):
-   ```bash
-   python -m venv .venv
-   .venv\Scripts\activate            # Linux/macOS: source .venv/bin/activate
-   pip install -r requirements-dev.txt
-   ```
-3. **You do not need real Google credentials to develop.** The tests use fake Gmail and Sheets objects, and
-   `conftest.py` stops any test from reading your `.env` or sending a real email. If you want to try the tool
-   by hand, copy `.env.dev.example` to `.env.dev` (sending and tracking are off) and use a *copy* of a test
-   spreadsheet. Never use a sheet or Gmail account you care about for experiments.
-4. **Run the tests** to confirm your setup:
-   ```bash
-   python -m pytest
-   ```
-5. **Understand the architecture:** read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and skim `services/`.
+- **Understand existing code before you replace it.** The sending engine has many safety rules that are easy to
+  break by accident. Read the code and its tests first.
+- **Preserve backward compatibility**: command-line options, settings, file formats, database contents and
+  duplicate-send keys (`tab|email`). Database changes only *add* things (see `backend/README.md`).
+- **Add tests for new functionality.** A bug fix needs a test that fails without the fix.
+- **Never send real email in tests**, and never call real Google APIs from tests.
+- **Never commit secrets or personal data**: `.env`, `credentials.json`, `token.json`, `data/`, `logs/`, real
+  templates, spreadsheet IDs, recipient addresses.
+- **Document architectural decisions** in `docs/design/` or in the pull request.
+- **Avoid unrelated refactoring.** Keep each pull request about one thing.
+- **Submit your own work.** Copying someone else's code or pull request is not accepted.
+- **Build and run the project locally** (sections 2-4) before you start on an issue.
 
-## Contribution workflow
+## 1. Understand the architecture
 
-1. Find an open issue (the drafts in [docs/swoc/](docs/swoc/README.md) show the difficulty levels).
-2. Comment on it to discuss your approach if anything is unclear.
-3. **Get assigned before you start substantial work**, so two people do not do the same task.
-4. Fork, clone and create a branch.
-5. Implement the change in small, focused commits.
-6. **Add or update tests.** A bug fix needs a test that fails without the fix.
-7. Run the whole test suite: `python -m pytest`.
-8. Update documentation if behaviour, commands or settings changed.
-9. Open a pull request using the template.
-10. Respond to review comments; push follow-up commits to the same branch.
+Read in this order:
 
-### Branch names
+1. [README.md](README.md): what Polyspan is and what works today.
+2. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the command-line tool works.
+3. [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md): current status.
+4. [docs/CONTRIBUTOR_HANDOFF.md](docs/CONTRIBUTOR_HANDOFF.md): what is drafted, what is missing, what comes next.
+5. For desktop work: [docs/design/desktop-architecture.md](docs/design/desktop-architecture.md) and
+   [docs/design/campaign-engine.md](docs/design/campaign-engine.md).
 
-`feat/<issue-number>-short-name`, `fix/<issue-number>-short-name`, `docs/<issue-number>-short-name`,
-`test/<issue-number>-short-name`, `refactor/<issue-number>-short-name` — for example `fix/42-trim-spaces-in-email`.
+Code map: `main.py` / `run.py` (command line), `services/` (the working engine), `backend/domain/` and
+`backend/infrastructure/` (tested template engine and migrations), `backend/application/`, `backend/integrations/`,
+`backend/jobs/` (**untested draft**), `tests/` (pytest suite). `apps/web/` is the project website, maintained by
+the maintainers; you do not need it to contribute.
 
-### Commit messages ([Conventional Commits](https://www.conventionalcommits.org/))
+## 2. Set up the development environment
 
-`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `perf:`, `security:` followed by a short summary, for example
-`fix: reject recipient addresses that contain a line break`. Do not add attribution trailers you cannot account for.
+Requirements: Git and Python 3.13 (the version the tests run with). Polyspan is developed on Windows; issue 13
+covers Linux and macOS support in CI.
 
-## Pull request requirements
+```bash
+git clone https://github.com/<your-username>/polyspan.git   # your fork
+cd polyspan
+python -m venv .venv
+.venv\Scripts\activate            # Linux/macOS: source .venv/bin/activate
+pip install -r requirements-dev.txt
+```
 
-- Reference the issue (`Closes #123`).
-- Explain the problem and your solution.
-- Describe how you tested it (commands and results).
-- Add screenshots for any UI or output change.
-- Mention breaking changes.
-- Confirm that no secrets or personal data are included (`.env`, tokens, real email addresses, real templates).
-- Confirm that documentation is updated.
+## 3. Configure a safe local environment
 
-## Code quality
+**You do not need Google credentials to develop or to run the tests.** If you want to try the command line by hand:
 
-The tools already in the repository are the ones to use:
+- Use a separate data folder so nothing mixes with real data:
+  ```bash
+  set POLYSPAN_HOME=C:\path\to\polyspan-dev        # PowerShell: $env:POLYSPAN_HOME="C:\path\to\polyspan-dev"
+  export POLYSPAN_HOME=~/polyspan-dev               # Linux/macOS
+  ```
+  Polyspan then reads `.env`, `credentials.json`, `token.json`, templates and `tab_mapping.json` from that folder, and
+  writes its database, lock and logs there. Without `POLYSPAN_HOME` the project folder is used.
+- Or copy `.env.dev.example` to `.env.dev` (sending and tracking are off) and run commands through `dev.cmd` on
+  Windows.
+- Keep the safety switches closed: `DRY_RUN=true`, `ENABLE_EMAIL_SENDING=false` (the defaults).
+- Use a **copy** of a test spreadsheet and a Google account you do not depend on.
 
-- **Tests:** `python -m pytest` (and `python -m pytest --cov` to see coverage).
-- **Lint:** `python -m ruff check .` (configuration in `pyproject.toml`). The project has existing findings;
-  new code should not add more. Do not mass-reformat files in an unrelated PR.
-- Keep functions small and name things clearly. Prefer simple code over clever code.
-- Sending email must stay behind the safety locks. Any change near sending, duplicate prevention or the tracking
-  database needs tests, and careful review.
-- Do not add dependencies without discussing them in the issue first.
+Commands that work without any Google set-up: `python run.py --help`, `python run.py db status`,
+`python run.py db migrate` (preview only), `python run.py validate` (reports what is missing), `python run.py report`.
 
-## Security
+## 4. Run the test suite
 
-Never open a public issue for a vulnerability. See [SECURITY.md](SECURITY.md).
+```bash
+python -m pytest                 # all tests (518 on 2026-12-04)
+python -m pytest tests/test_paths_home.py      # one file
+python -m pytest -k migrations   # by name
+python -m pytest --cov           # with coverage
+```
+
+`conftest.py` stops every test from reading your `.env` and makes `GmailService.send_email` raise, so a test cannot
+send email by mistake. Do not weaken it.
+
+## 5. Code quality with Ruff
+
+```bash
+python -m ruff check .                       # whole repository
+python -m ruff check . --statistics          # counts per rule
+python -m ruff check path/to/file.py         # only your files
+```
+
+Configuration is in `pyproject.toml` (line length 120). The repository has **99 known findings**:
+- 9 in the `backend/` draft and 2 recent ones (task H1);
+- the rest in older code (issue 04 and line-length clean-ups).
+
+**Your change must not add findings.** There is no automatic code formatter yet; match the style of the file you
+edit, and do not mass-reformat files in an unrelated pull request.
+
+Keep functions small and names clear. Prefer simple code over clever code. Do not add a dependency without
+discussing it in the issue first.
+
+### The website (`apps/web`)
+
+The project website already exists and is maintained by the maintainers. **Contributors do not need to build,
+set up or run it**, and you never need Node.js to work on Polyspan. The contributor tasks are all in the Python tool,
+its tests and its documentation.
+
+If you spot a mistake on the website, such as a typo or a claim that does not match the code, open an issue rather
+than a pull request. Maintainer notes: [apps/web/README.md](apps/web/README.md).
+
+## 6. Choose a task
+
+1. Browse [docs/contributors/](docs/contributors/README.md). Tasks are grouped by level (beginner, intermediate,
+   experienced) and list prerequisites, acceptance criteria, modules and testing requirements.
+2. Read the **acceptance criteria**: they define "done". If one is unclear, ask before you code.
+3. Comment on the issue (or open one quoting the task) and **wait to be assigned**, so two people do not do the
+   same work.
+4. For experienced-level tasks, post a short plan first.
+5. **One task at a time.** Finish your current task (merged or released) before you take another. Opening many pull
+   requests is not a competition; a few finished ones are worth more.
+6. If someone already has an open pull request for the same issue, talk to them in the issue before you start your own.
+   If two people disagree about who works on an issue, the maintainer decides.
+
+### Communication
+
+- Keep project discussion **public**, in issues, pull requests or the community channel (see below), so others can
+  follow along and learn. Please do not send private messages unless a maintainer has asked you to.
+- Give maintainers **at least three working days** to respond before you follow up.
+- Community channel for questions that are not issues: **[PUBLIC CHANNEL - maintainer: add the link before
+  publishing]**. It must be public and must not require a phone number.
+
+Work on the untested draft (`backend/application/`, `backend/integrations/`, `backend/jobs/`) should start with the
+tests in Phase 1 of the [roadmap](docs/ROADMAP.md).
+
+## 7. Branch names
+
+`<type>/<issue-number>-short-name`, where the type is `feat`, `fix`, `docs`, `test`, `refactor` or `chore`.
+Examples: `fix/42-trim-spaces-in-email`, `test/h2-template-repository`.
+
+## 8. Commit messages
+
+[Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `test:`, `refactor:`,
+`chore:`, `perf:`, `security:` followed by a short summary in the imperative. For example:
+`fix: reject recipient addresses that contain a line break`. Do not add attribution trailers you cannot account
+for.
+
+## 9. Pull requests
+
+- Reference the issue (`Closes #123`) and fill in the template.
+- Explain the problem and your solution, and describe how you tested it (commands and results).
+- Add screenshots for any output or UI change, with private data hidden.
+- Mention breaking changes, and update documentation when behaviour, commands or settings change.
+- Confirm that no secrets or personal data are included.
+- Keep it small. Several focused pull requests are easier to review than one large one.
+- Respond to review comments by pushing follow-up commits to the same branch.
+
+Changes near sending, duplicate prevention, the run lock or the tracking database get extra review.
+
+## 10. Writing regression tests
+
+- Reproduce the bug in a test **first** and check that it fails; then fix the code and check that it passes.
+- Use fakes, not real services: see `tests/test_outreach.py` (fake Sheets and Gmail), `tests/test_refresh_and_send.py`
+  (`CampaignGmail`) and `tests/test_tracking_integration.py` (`FakeSheetsRW`).
+- Use `tmp_path` for databases and files, and `monkeypatch` for settings (`POLYSPAN_HOME`, `TRACKING_DB_PATH`).
+- For "must never happen" rules (a send while a switch is closed, a second send to the same address), assert on what
+  the fake recorded, for example that no send was attempted. `tests/test_dry_run_safety.py` shows the pattern.
+- Name the test after the behaviour: `test_a_bounced_address_is_never_emailed_again`.
+
+## 11. Reporting bugs and security problems
+
+- **Bugs:** open an issue with the *Bug report* template. Remove email addresses, spreadsheet IDs, tokens and other
+  private data from logs and screenshots.
+- **Security vulnerabilities:** do **not** open a public issue. Follow [SECURITY.md](SECURITY.md).
+
+## 12. Proposing a feature
+
+1. Check the [roadmap](docs/ROADMAP.md) and the open issues first.
+2. Open an issue with the *Feature request* template:
+   - describe the problem before the solution;
+   - say who benefits;
+   - say whether it touches sending, duplicate prevention or the tracking database.
+3. Wait for a maintainer to agree on the scope before you write code. Large features (a new command, a database
+   change, anything in the sending path) need a short design note in the issue.
+
+Proposals that weaken a safety rule are not accepted: the safety switches stay closed by default, nobody is emailed
+twice, and an unclear send is never retried silently. Neither are features meant to get around Gmail's sending
+limits or spam protections.
+
+## 13. Licence of contributions
+
+Polyspan is released under the [MIT licence](LICENSE). By submitting a contribution, you agree that it is licensed
+under the same MIT licence, and that you have the right to submit it. There is no separate contributor agreement.
+What the community edition is: [docs/COMMUNITY_EDITION.md](docs/COMMUNITY_EDITION.md).
+
+## 14. Growing as a contributor
+
+There is no points system. Finished, well-tested work and helpful reviews matter more than the number of pull
+requests.
+
+| Stage | What it looks like | How to get there |
+|---|---|---|
+| First-time contributor | One merged pull request, usually a task from [GOOD_FIRST_ISSUES.md](docs/contributors/GOOD_FIRST_ISSUES.md) | Follow this guide; ask questions in the issue |
+| Regular contributor | Several merged pull requests; helps answer questions and test others' changes | Take intermediate tasks; review pull requests in areas you know |
+| Module owner | Trusted reviewer for one area (for example reports, templates, tests, docs) | Sustained, careful work in that area; invited by the maintainer |
+| Maintainer candidate | Reviews and merges across areas; helps with triage and releases | Long-term reliability and judgement; invited by the existing maintainers |
+
+Being invited to a role is based on trust built over time, and is never guaranteed. Roles are voluntary and unpaid.
+They carry no promise of employment or payment.

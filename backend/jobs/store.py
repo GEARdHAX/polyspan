@@ -1,0 +1,85 @@
+"""The `jobs` table: create, read, update. Used by the manager (desktop backend) and by the worker."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from typing import Any, Optional
+
+from backend.application.db import dumps, loads, now_iso
+from backend.application.errors import Busy, NotFound
+from backend.jobs import ACTIVE
+
+
+def job_lock_path(home: str, job_id: int) -> str:
+    return os.path.join(home, 'data', 'jobs', f'job-{job_id}.lock')
+
+
+def public(row: sqlite3.Row, *, with_result: bool = True) -> dict[str, Any]:
+    out = {
+        'id': row['id'], 'kind': row['kind'], 'status': row['status'], 'campaign_id': row['campaign_id'],
+        'progress': loads(row['progress'], {}), 'cancel_requested': bool(row['cancel_requested']),
+        'error': {'code': row['error_code'], 'message': row['error_message']} if row['error_code'] else None,
+        'created_at': row['created_at'], 'started_at': row['started_at'], 'finished_at': row['finished_at'],
+    }
+    if with_result:
+        out['result'] = loads(row['result'], None)
+    return out
+
+
+def get(conn: sqlite3.Connection, job_id: int) -> sqlite3.Row:
+    row = conn.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
+    if row is None:
+        raise NotFound(f'job {job_id} does not exist')
+    return row
+
+
+def create(conn: sqlite3.Connection, kind: str, params: dict, campaign_id: Optional[int]) -> int:
+    """Insert a queued job, refusing while another job is queued or running (one job at a time)."""
+    stamp = now_iso()
+    conn.execute('BEGIN IMMEDIATE')
+    try:
+        active = conn.execute(f"SELECT id, kind FROM jobs WHERE status IN {ACTIVE!r} LIMIT 1").fetchone()
+        if active:
+            raise Busy(f"Another task is still running ({active['kind']}, job {active['id']}). Wait for it or stop it.",
+                       {'job_id': active['id']})
+        job_id = conn.execute(
+            'INSERT INTO jobs(kind, campaign_id, status, params, progress, created_at, updated_at) '
+            "VALUES(?,?,'queued',?,'{}',?,?)", (kind, campaign_id, dumps(params), stamp, stamp)).lastrowid
+        conn.execute('COMMIT')
+    except BaseException:
+        conn.execute('ROLLBACK')
+        raise
+    return job_id
+
+
+def set_running(conn: sqlite3.Connection, job_id: int, pid: int) -> bool:
+    stamp = now_iso()
+    cur = conn.execute("UPDATE jobs SET status='running', pid=?, started_at=?, updated_at=? "
+                       "WHERE id=? AND status='queued'", (pid, stamp, stamp, job_id))
+    return cur.rowcount == 1
+
+
+def set_progress(conn: sqlite3.Connection, job_id: int, progress: dict) -> None:
+    conn.execute('UPDATE jobs SET progress=?, updated_at=? WHERE id=?', (dumps(progress), now_iso(), job_id))
+
+
+def finish(conn: sqlite3.Connection, job_id: int, status: str, *, result: Any = None, code: Optional[str] = None,
+           message: Optional[str] = None) -> None:
+    stamp = now_iso()
+    conn.execute(
+        "UPDATE jobs SET status=?, result=?, error_code=?, error_message=?, finished_at=?, updated_at=? "
+        "WHERE id=? AND status IN ('queued','running')",
+        (status, dumps(result) if result is not None else None, code, message, stamp, stamp, job_id))
+
+
+def request_cancel(conn: sqlite3.Connection, job_id: int) -> None:
+    conn.execute('UPDATE jobs SET cancel_requested=1, updated_at=? WHERE id=?', (now_iso(), job_id))
+
+
+def active(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(f'SELECT * FROM jobs WHERE status IN {ACTIVE!r} ORDER BY id').fetchall()
+
+
+def recent(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
+    return conn.execute('SELECT * FROM jobs ORDER BY id DESC LIMIT ?', (limit,)).fetchall()

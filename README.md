@@ -1,206 +1,457 @@
-# Polyspan
+<div align="center">
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](requirements.txt)
+<h1>
+  <img src="assets/brand.png" alt="Polyspan" width="520">
+</h1>
 
-**Polyspan** is a command-line tool that sends personalised outreach email from a Google Sheet through your own
-Gmail account, then keeps the sheet up to date with what happened: sent, opened, replied, bounced.
+### Too lazy to handle cold outreach? Good. Pounce isn't.
 
-It is built to be safe first. Nothing is sent unless two switches are turned on, every send is recorded before it
-happens so a crash can never cause a duplicate, and anyone who replied or bounced is never emailed again.
+**Bring your contacts in a Google Sheet. Polyspan sends personalised emails from your own Gmail account, refuses to
+email the same person twice, and keeps track of replies and bounces. Nothing is sent until you turn sending on.**
 
-> Screenshots and a short demo video are not added yet. See [Contributing](#contributing) if you would like to help.
+[![License: MIT](https://img.shields.io/badge/license-MIT-C7F464?labelColor=171717)](LICENSE)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-B9A5FF?labelColor=171717)](requirements.txt)
+[![Status: in development](https://img.shields.io/badge/status-in%20development-F8F7F2?labelColor=171717)](#-project-status)
 
-## The problem it solves
+[Quick start](#-quick-start) · [Safety](#-safety-by-design) · [Documentation](#-documentation) ·
+[Contributing](#-contributing) · [Roadmap](#-roadmap)
 
-Mail-merge add-ons can send a campaign, but they often cannot tell you reliably who bounced or replied, can
-send twice after an error, and do not re-check the live sheet right before each send. Polyspan runs on your own
-computer against your own Gmail and Sheet, keeps a local record of every message, and checks for replies and
-bounces before it sends anything.
+</div>
 
-## Features
+> [!NOTE]
+> **Is it ready?** Polyspan is a **command-line tool** that works today and is covered by automated tests. You need
+> to be comfortable with a terminal and with creating your own Google API credentials.
+> There is **no desktop app yet**, and the planned campaign manager is an untested draft.
+> See [Project status](#-project-status).
 
-Every item below exists in the code; see the tests for each.
+---
 
-- **Sheet-driven campaigns:** each tab of one Google Spreadsheet is mapped to a template in `tab_mapping.json`.
-- **Plain-text templates with strict placeholders:** `{{Name}}`-style fields are filled from the row. A blank
-  value skips that row instead of sending a broken email. Your wording is never rewritten.
-- **Gmail sending** with an optional PDF attachment per tab.
-- **Safety locks:** `DRY_RUN` and `ENABLE_EMAIL_SENDING` must both be set deliberately before anything is sent.
-- **Duplicate-send protection:** each send is reserved in a local SQLite database first. If Gmail's answer is
-  unclear the message is parked as *uncertain* and is never retried automatically. An OS file lock stops two jobs
-  from running at once.
-- **Reply and bounce detection:** reads Gmail threads and delivery-failure notices, classifies them (human reply,
-  out-of-office, automated, permanent or temporary bounce) and writes a status back to the sheet. Statuses never
-  go backwards.
-- **Refresh before send:** a send first refreshes replies and bounces; if that fails, nothing is sent. Each
-  recipient is re-checked against the live sheet row immediately before its email.
-- **Suppression across tabs:** an address that replied or bounced anywhere is skipped everywhere.
-- **Optional open/click tracking** (off by default) using a small local web server. See the limits below.
-- **Daily command:** `daily` refreshes, shows a dashboard, lists what is ready and what needs attention, and
-  asks how many to send.
-- **Extras:** `resend` (email earlier recipients again, one round at a time), `clear-bounced`, status colours in the
-  sheet, Windows Task Scheduler scripts for a 15-minute background refresh.
+## 🤔 Why Polyspan?
 
-**Honest limits.** Open tracking is approximate: mail apps prefetch images, Gmail caches them, and some clients
-block them, so an "open" is not proof that a person read the message. Polyspan was developed and tested on
-Windows 11 with Python 3.13; the scheduling scripts are Windows PowerShell only and other operating systems are
-untested.
+Personalised outreach from a spreadsheet sounds simple until you do it by hand every day:
 
-## How it works
+| The chore | What Polyspan does |
+|---|---|
+| Copying names and details into every email | Fills `{{placeholders}}` in your templates from the columns of your sheet |
+| Keeping track of who you already emailed | Records every send in a local database and writes a status into your sheet |
+| Accidentally emailing someone twice | Blocks a second email to the same address from the same tab |
+| Checking your inbox for replies and bounces | Detects replies and bounces in Gmail and updates the status in your sheet |
+| Being afraid to press "send" | Lets you preview every email first; real sending needs two settings **and** a sending command |
 
-```
-Google Sheet ──> Polyspan (CLI) ──> Gmail API (send, read replies/bounces)
-                     │  ▲
-                     ▼  │
-              SQLite tracking DB  ──>  status written back to the Sheet
+You keep your contacts in your own Google Sheet. Polyspan does **not** find, search for or collect contacts. It works
+with the list you bring.
+
+---
+
+## 🔄 How it works
+
+```mermaid
+flowchart LR
+    S["📄 Google Sheet<br/>your contacts"] -->|rows| P["🐱 Polyspan CLI<br/>python run.py"]
+    T["✉️ Your templates<br/>templates/*.txt"] --> P
+    P -->|preview| Y["You review<br/>nothing is sent"]
+    P -->|"send (only when enabled)"| G["📨 Gmail API<br/>your account"]
 ```
 
-Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+1. **Preview.** Polyspan reads each tab of your sheet, fills in the matching template and shows you what it would do.
+2. **Send** (only when you have enabled it). It reserves each email in its local database, sends it through Gmail,
+   then marks the row in your sheet.
+3. **Refresh.** It reads new replies and bounces from Gmail and updates the status in your sheet.
 
-## Requirements
+```mermaid
+flowchart LR
+    G["📨 Gmail<br/>replies, bounces"] -->|refresh| P["🐱 Polyspan"]
+    P <-->|"history, send reservations"| D[("🗄️ Local SQLite<br/>data/tracking.db")]
+    P -->|"status: EMAIL_SENT, RESPONDED, BOUNCED …"| S["📄 Google Sheet<br/>Merge status column"]
+```
 
-- Python 3.13 (the version the tests were run with)
-- A Google account, and a Google Cloud project where you can enable the Gmail and Sheets APIs
-- A Google Spreadsheet you own
+The local SQLite database is the record of what was sent. Your sheet shows the same information where you work.
 
-## Installation
+---
+
+## ✨ Features
+
+| | Feature | Details |
+|---|---|---|
+| ✉️ | **Personalised templates** | Plain-text body and subject files with `{{placeholders}}`; one template per tab |
+| 📄 | **Google Sheets** | Each tab is a contact list; statuses are written back to a status column |
+| 📨 | **Gmail** | Sends from your own account, with an optional attachment (for example a resume) per tab |
+| 🛡️ | **Duplicate-send protection** | Every send is reserved locally before Gmail is called; the same address is not emailed twice from a tab |
+| 👀 | **Preview and dry run** | `preview` shows every row and the full rendered email; dry run is on by default |
+| ↩️ | **Reply and bounce detection** | Reads Gmail and marks replies and bounces in your sheet; people who replied or bounced are skipped |
+| 🗄️ | **Local SQLite history** | Sends, replies and bounces, with schema migrations (`db status`, `db migrate`) |
+| 📅 | **Daily routine** | One command for refresh, status report and a typed-confirmation send |
+| 📊 | **Open tracking** *(optional, off by default)* | Needs your own public HTTPS address. Open counts are **approximate** by nature. [Guide](docs/tracking-setup.md) |
+
+---
+
+## 🚀 Quick start
+
+### 1. Prerequisites
+
+- **Python 3.13** (the version the tests run with) and **Git**.
+- That is all for running the tests. **No Google account is needed** to explore the code or to contribute.
+- To send real email you will later need a Google account and your own Google Cloud OAuth client
+  (see [First run and configuration](#-first-run-and-configuration)).
+
+> [!NOTE]
+> Polyspan is developed and tested on **Windows**. The commands for Linux and macOS are standard Python and the code
+> supports them, but those platforms are not yet tested automatically.
+
+### 2. Get the code and install it
+
+<table>
+<tr><th>Windows (PowerShell)</th><th>Linux / macOS</th></tr>
+<tr><td>
+
+```powershell
+git clone https://github.com/GEARdHAX/polyspan.git
+cd polyspan
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+```
+
+</td><td>
 
 ```bash
 git clone https://github.com/GEARdHAX/polyspan.git
 cd polyspan
-python -m venv .venv
-.venv\Scripts\activate          # Windows;  on Linux/macOS: source .venv/bin/activate
-pip install -r requirements.txt
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
 ```
 
-For development (tests, coverage, linter): `pip install -r requirements-dev.txt`.
+</td></tr>
+</table>
 
-## Configuration
+What these commands do:
+- `git clone` downloads the project.
+- `venv` creates a private Python environment in `.venv`, so nothing is installed system-wide.
+- Activating it makes `python` use that environment.
+- `pip install` installs the dependencies listed in the requirements files.
 
-1. Copy `.env.example` to `.env` and fill it in. **Never commit `.env`.**
-2. Copy the sample templates and write your own wording:
+<details>
+<summary>PowerShell says running scripts is disabled?</summary>
 
-   ```bash
-   copy templates\examples\*.txt templates\        # Linux/macOS: cp templates/examples/*.txt templates/
-   ```
+Allow local scripts for your user once, then activate again:
 
-   Your files in `templates/` are git-ignored and stay private. Real sends refuse to start while a template still
-   contains sample text such as `[Your Name]`.
-3. Copy `tab_mapping.example.json` to `tab_mapping.json` and put your exact tab names and column headers in it.
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+.\.venv\Scripts\Activate.ps1
+```
 
-| Variable | Default | Meaning |
+</details>
+
+### 3. Run the safe commands
+
+None of these sign in to Google or send anything.
+
+```bash
+python -m pytest           # runs the test suite with fake Gmail and Sheets services
+python run.py --help       # lists every command
+python run.py validate     # checks your configuration and shows the two safety locks
+python run.py db status    # shows the local database version (works offline)
+```
+
+On a fresh clone, `validate` reports that `GOOGLE_SHEET_ID`, `credentials.json`, `token.json` and the resume file
+are missing. That is expected: nothing is configured yet.
+
+### 4. What needs Google
+
+| Needs nothing | Needs Google sign-in | Sends email (only with both safety locks open) |
 |---|---|---|
-| `GOOGLE_SHEET_ID` | - | ID of your spreadsheet (the long part of its URL) |
-| `GOOGLE_CREDENTIALS_FILE` | `credentials.json` | OAuth client file from Google Cloud |
-| `GMAIL_TOKEN_FILE` | `token.json` | created at first sign-in |
-| `RESUME_PATH` | `assets/resume.pdf` | file attached for tabs with `attach_resume` |
-| `TEMPLATES_DIR` | `templates` | folder with your own templates |
-| `DRY_RUN` | `true` | must be `false` to send |
-| `ENABLE_EMAIL_SENDING` | `false` | must be `true` to send |
-| `TRACKING_ENABLED` | `false` | open tracking (needs `TRACKING_BASE_URL`) |
-| `TRACKING_CLICKS` | `true` | link tracking when tracking is enabled |
-| `POLYSPAN_ENV_FILE` | `.env` | use another env file, e.g. `.env.dev` |
+| `pytest`, `--help`, `validate`, `db status` | `tabs`, `preview`, `refresh`, `daily` | `send`, `daily --send`, `resend --apply` |
 
-More tracking variables are listed in `services/tracking_settings.py`. For development copy
-`.env.dev.example` to `.env.dev`; it has sending and tracking off and uses its own database. Run it with `dev.cmd`.
+Ready to connect your own sheet? Continue with [First run and configuration](#-first-run-and-configuration).
 
-### Gmail and Sheets API setup
+---
 
-1. In the [Google Cloud Console](https://console.cloud.google.com/) create or choose a project.
+## 🔧 First run and configuration
+
+Do these once. Each step has more detail in the collapsible section below it.
+
+**1. Create your settings file.** Copy `.env.example` to `.env` and set `GOOGLE_SHEET_ID`, the long ID in your sheet's
+URL. Leave the two safety locks as they are.
+
+<details>
+<summary>All settings in <code>.env</code></summary>
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `GOOGLE_SHEET_ID` | The spreadsheet to read | none |
+| `GOOGLE_CREDENTIALS_FILE` | Your OAuth client file | `credentials.json` |
+| `GMAIL_TOKEN_FILE` | Created automatically at first sign-in | `token.json` |
+| `RESUME_PATH` | File attached on tabs with `"attach_resume": true` | `assets/resume.pdf` |
+| `TEMPLATES_DIR` | Folder with your templates | `templates` |
+| `DRY_RUN` | Safety lock 1. `true` means nothing is sent | `true` |
+| `ENABLE_EMAIL_SENDING` | Safety lock 2. `false` means nothing is sent | `false` |
+
+- Tracking settings (`TRACKING_*`) are optional and off by default. See the
+  [tracking guide](docs/tracking-setup.md).
+- **Development setup:** copy `.env.dev.example` to `.env.dev` (sending and tracking off), then run commands through
+  `dev.cmd`, for example `dev.cmd preview`. On other systems, set `POLYSPAN_ENV_FILE=.env.dev` instead.
+
+</details>
+
+**2. Choose where your files live** (optional). By default, `.env`, `credentials.json`, `token.json`, your templates,
+`tab_mapping.json`, `data/` and `logs/` live in the project folder. Set `POLYSPAN_HOME` to keep them in another
+folder.
+
+<details>
+<summary>Setting <code>POLYSPAN_HOME</code></summary>
+
+```powershell
+$env:POLYSPAN_HOME = "C:\Users\you\Polyspan"   # PowerShell, current window only
+```
+
+```bash
+export POLYSPAN_HOME="$HOME/Polyspan"          # Linux / macOS, current shell only
+```
+
+Relative paths in your settings are resolved against this folder, not against the folder you run the command from.
+Scheduled tasks and manual runs therefore use the same files.
+
+</details>
+
+**3. Create your own Google OAuth client.** Polyspan has no shared Google app. You create the client in your own
+Google Cloud project, and you download `credentials.json` yourself.
+
+<details>
+<summary>Google Cloud steps</summary>
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project.
 2. Enable the **Gmail API** and the **Google Sheets API**.
-3. Configure the OAuth consent screen. While the app is in *Testing* status, Google expires the sign-in about
-   every 7 days; publishing it removes that limit.
-4. Create an **OAuth client ID** of type *Desktop app* and download it as `credentials.json` into the project folder.
-5. Run `python run.py validate`, then `python run.py preview`. A browser window opens once to sign in. The scopes
-   requested are `gmail.send`, `gmail.readonly` (for replies and bounces) and `spreadsheets`.
+3. Configure the **OAuth consent screen** (External, Testing), and add your own Google account as a test user.
+4. Create an **OAuth client ID** of type **Desktop app**, download the JSON file and save it as `credentials.json`
+   in your Polyspan home.
+5. Run `python run.py tabs`. A browser window asks you to sign in, and `token.json` is created automatically.
 
-### Sheet layout
+Permissions Polyspan requests:
+- send email;
+- read and write your spreadsheets (to write statuses);
+- read Gmail (to detect replies and bounces).
 
-Each mapped tab needs a header row with an `Email` column, a `Merge status` column (leave blank for new rows),
-and one column per `{{Placeholder}}` used by that tab's template. Column order does not matter. If a header name
-differs from a placeholder, map it with `field_map` in `tab_mapping.json`.
+In Testing mode, Google ends the sign-in after **7 days**. Run `python run.py tabs` again to sign in.
 
-## Running
+`credentials.json` and `token.json` are git-ignored. Never commit or share them.
 
-Start with the commands that cannot send:
+</details>
+
+**4. Prepare your sheet.** Each tab is one contact list and needs:
+- a header row;
+- a column with the email address;
+- a status column (`Merge status` by default), which Polyspan fills in;
+- one column for each placeholder your template uses.
+
+| Name | Email | Company_Name | Merge status |
+|---|---|---|---|
+| Alex | alex@example.com | Example Ltd | *(filled in by Polyspan)* |
+
+A placeholder like `{{Company_Name}}` matches the column with the same name. Case, spaces and underscores are
+ignored.
+
+**5. Map your tabs.** Copy `tab_mapping.example.json` to `tab_mapping.json`. For each tab (use its **exact** name),
+set the template, the email column header and whether to attach the resume.
+
+**6. Write your templates.**
+- Copy the samples from `templates/examples/` into `templates/`, then edit them.
+- Each template is two files: `<name>.txt` (the body) and `<name>_subject.txt`.
+- Polyspan **refuses to send** while a template still contains sample text such as `[Your Name]`.
+
+**7. Preview.**
 
 ```bash
-python run.py validate        # checks files and settings
-python run.py tabs            # shows the tabs and headers it finds
-python run.py preview         # lists what would happen to each row; sends nothing
-python run.py preview --full 1
-python run.py daily           # refresh + dashboard + plan; sends nothing
+python run.py preview            # every row and what would happen to it
+python run.py preview --full 1   # also print the full email for the first row of each tab
 ```
 
-To send, set `DRY_RUN=false` and `ENABLE_EMAIL_SENDING=true` in `.env`, then:
+When the preview looks right, read [Safety by design](#-safety-by-design) and the
+[daily routine guide](docs/daily-routine.md) before you enable sending.
 
-```bash
-python run.py daily --send    # asks you to type  SEND <number>
-```
-
-### Commands
+<details>
+<summary>Common commands</summary>
 
 | Command | What it does |
 |---|---|
-| `preview` | read-only list of every row and its outcome (`--full N`, `--only "TAB:ROW"`) |
-| `send` | refresh, then send every ready row (`--limit N`, `--only`) |
-| `daily` | the daily routine; `--send` adds the typed confirmation, `--limit`, `--yes` |
-| `refresh` | read replies/bounces and update statuses; never sends (used by the scheduled task) |
-| `resend` | email earlier recipients again: `resend --tab 02 --rows 46-87 [--round N] [--apply]` |
-| `clear-bounced` | clear `BOUNCED` cells that have a recorded bounce [`--apply`] |
-| `replies`, `bounces` | older single-purpose checks (preview unless `--apply`) |
-| `colors` | add status colours to the sheet [`--apply`] |
-| `tabs`, `fix-headers`, `validate` | inspect or prepare the sheet and configuration |
-| `track …` | `init`, `serve`, `ingest`, `sync`, `report`, `uncertain`, `resolve`, `test-email` |
-| `report` | placeholder, not implemented yet |
+| `python run.py daily` | Refreshes replies and bounces, updates the sheet and prints a report. Sends nothing. |
+| `python run.py daily --send` | The same, then asks you to type how many to send (for example `SEND 5`) |
+| `python run.py refresh` | Reads new replies and bounces and updates the sheet. Never sends. |
+| `python run.py track report` | Totals: sent, delivered, replies, bounces, opens |
+| `python run.py track uncertain` | Lists sends Gmail did not confirm, so you can check your Sent folder |
 
-Full guide with every option: [docs/daily-routine.md](docs/daily-routine.md).
+The full list, with every option: [docs/daily-routine.md](docs/daily-routine.md).
 
-## Testing
+</details>
+
+---
+
+## 🔐 Safety by design
+
+Polyspan sends real email from your account, so it is built to fail safe.
+
+| Safeguard | What it means |
+|---|---|
+| **Off by default** | `DRY_RUN=true` and `ENABLE_EMAIL_SENDING=false` in every example file, and also when a setting is missing |
+| **Two independent locks** | Nothing is sent unless `DRY_RUN=false` **and** `ENABLE_EMAIL_SENDING=true`. Even then, only the sending commands send. |
+| **Typed confirmation** | `daily --send` asks you to type the number to send (unless you add `--yes`). Anything else cancels. |
+| **Templates checked first** | A missing template, or sample text left in one, stops the run before anything is sent |
+| **Refresh before sending** | Replies and bounces are read first. If that fails, nothing is sent. |
+| **No duplicates** | Each email is reserved in the local database before Gmail is called. The same address is not emailed twice from a tab, and people who replied or bounced are skipped. |
+| **Last-moment re-check** | Just before each send, the row is read again. If the address or status changed, or the re-read fails, that email is not sent. |
+| **No silent retries** | If Gmail does not confirm a send, it is marked **uncertain** and never retried automatically. `track uncertain` lists these so you can check. |
+| **One job at a time** | A lock stops two Polyspan runs from working on the same data at once |
+| **Tests cannot send** | The test suite uses fake Gmail and Sheets services and is blocked from reading your `.env` |
+
+> [!WARNING]
+> `python run.py send` sends **every** ready row with no typed confirmation. Prefer `python run.py daily --send`.
+
+---
+
+<a name="current-development-status"></a>
+
+## 📍 Project status
+
+| Area | Status |
+|---|---|
+| Command-line tool: preview, sending, safeguards, reply and bounce detection, daily routine, `resend`, `clear-bounced` | ✅ Working and tested |
+| Local database with schema migrations (`db status`, `db migrate`) | ✅ Working and tested |
+| Template engine for the future campaign manager (`backend/domain/`) | ✅ Tested; not yet used by the sending commands |
+| Campaign manager application layer (`backend/application/`, `integrations/`, `jobs/`) | 🧪 Drafted, **untested**; not used by the CLI |
+| Desktop application | 📝 Planned (design only); **no code exists** |
+| Project website (`apps/web`) | ✅ Builds as a static site and is checked in CI; **not published yet** (hosting undecided) |
+| Continuous integration for the Python code | 📝 Planned |
+
+Known gaps:
+- `python run.py report` is a placeholder; use `track report`.
+- Open-tracking figures are approximate.
+
+Details: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
+
+---
+
+## 🧱 Architecture
+
+Polyspan is one product in one repository, with applications that are built and tested independently:
+
+| Folder | What it is | Needs | Status |
+|---|---|---|---|
+| `run.py`, `main.py`, `services/`, `backend/`, `tests/` | The command-line tool and its tests | Python 3.13 | ✅ Working |
+| `apps/web/` | The project website (Next.js, static export) | Node.js 20.9+ | ✅ Built; not published yet |
+| `docs/` | The authoritative documentation | - | - |
+
+The Python tool never needs Node.js, and the website never needs Python. There is no desktop app folder yet.
+Contributors work on the Python tool, its tests and its documentation; the website is maintained by the maintainers.
+
+<details>
+<summary>Run the website locally (maintainers)</summary>
 
 ```bash
-pip install -r requirements-dev.txt
-python -m pytest                 # all tests
-python -m pytest --cov           # with coverage
-python -m ruff check .           # linter
+cd apps/web
+npm ci             # install the locked dependencies
+npm run dev        # development server at http://localhost:3000
+npm run check      # type check, lint and static build, as CI does
+npm run preview    # serve the built site from out/
 ```
 
-Tests use fake Gmail and Sheets objects only. `conftest.py` blocks every test from reading your `.env` or
-sending a real email.
+More: [apps/web/README.md](apps/web/README.md).
 
-## Project structure
+</details>
 
+**Today: the command-line tool**
+
+```mermaid
+flowchart TB
+    CLI["run.py / main.py<br/>commands"] --> SVC["services/<br/>outreach, templates, refresh, tracking"]
+    SVC --> GAPI["Gmail API · Sheets API"]
+    SVC --> DB[("SQLite<br/>data/tracking.db")]
+    CLI --> BK["backend/infrastructure<br/>database migrations"]
+    BK --> DB
 ```
-run.py, main.py        command line entry points
-config.py              settings (.env), safe defaults
-services/              all logic: sending, ingest, status sync, tracking, locks, daily routine
-templates/examples/    neutral sample templates (copy to templates/ and edit)
-scripts/               Windows scheduled-task installers (plan only unless -Install)
-docs/                  architecture, command guide, tracking and scheduling guides, SWoC issue drafts
-tests/                 pytest suite
+
+**Proposed, not implemented: the desktop app**
+
+```mermaid
+flowchart LR
+    UI["Desktop app<br/>(proposed)"] -. "messages over stdin/stdout" .-> PY["Python sidecar<br/>(proposed)"]
+    PY -.-> SVC["the same Python code<br/>as the CLI"]
 ```
 
-## Security notes
+The desktop app would only display things and ask for actions. All rules, including the safety locks, would stay in
+Python.
 
-- Never commit `.env`, `credentials.json`, `token.json`, `data/`, `logs/` or your templates. They are git-ignored.
-- `token.json` is stored as a plain file; protect your computer account.
-- Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
+More detail:
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the current design;
+- [docs/design/desktop-architecture.md](docs/design/desktop-architecture.md): the desktop proposal.
 
-## Contributing
+---
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first; it includes our policy on AI-assisted
-contributions. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Starter issues are drafted in
-[docs/swoc/](docs/swoc/README.md).
+## 🤝 Contributing
 
-## Roadmap
+New to open source? You are welcome here. **You do not need a Google account to contribute**: the tests use fake
+Gmail and Sheets services.
 
-See [docs/ROADMAP.md](docs/ROADMAP.md).
+```mermaid
+flowchart LR
+    A["1 Explore<br/>this README"] --> B["2 Set up<br/>Quick start"] --> C["3 Run tests<br/>pytest"] --> D["4 Pick a task"] --> E["5 Ask to be<br/>assigned"] --> F["6 Open a<br/>pull request"]
+```
 
-## License
+1. **Explore.** Read this page and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+2. **Set up.** Follow the [Quick start](#-quick-start).
+3. **Run the tests.** `python -m pytest` should pass before you change anything.
+4. **Pick a task.**
+   - Start with the [good first issues](docs/contributors/GOOD_FIRST_ISSUES.md).
+   - Or browse the [contributor task directory](docs/contributors/README.md), sorted by level.
+5. **Discuss and get assigned.** Comment on the issue, or open one quoting the task, and wait to be assigned. That
+   way two people don't do the same work.
+6. **Open a pull request.** Fill in the template and describe how you tested it.
 
-[MIT](LICENSE) © 2026 Adarsh Arya.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before your first pull request, and follow our
+[Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Acknowledgements
+---
 
-Built on the Google API client libraries, `python-dotenv`, `pytest` and `ruff`.
+## 🧭 Roadmap
+
+Community-edition priorities, in order:
+
+1. **Foundation:**
+   - automatic tests on every pull request;
+   - tests for the drafted application code;
+   - a reproducible installation.
+2. **Easier start:**
+   - a troubleshooting guide;
+   - a better `validate`;
+   - a demo mode without a Google account;
+   - simpler Google setup.
+3. **Desktop app:** a basic desktop application, after the foundation is in place.
+
+There are no dates: Polyspan is built by volunteers. Full roadmap: [docs/ROADMAP.md](docs/ROADMAP.md).
+
+---
+
+## 📚 Documentation
+
+| Document | For |
+|---|---|
+| [Daily routine](docs/daily-routine.md) | Every command, and a safe everyday workflow |
+| [Tracking setup](docs/tracking-setup.md) | Optional open and click tracking |
+| [Scheduled refresh](docs/refresh-task.md) | Refreshing replies and bounces automatically on Windows |
+| [Architecture](docs/ARCHITECTURE.md) | How the code fits together |
+| [Implementation status](docs/IMPLEMENTATION_STATUS.md) | What is done, drafted and planned |
+
+---
+
+## 🔒 Security, privacy and licence
+
+- **Found a vulnerability?** Please report it privately as described in [SECURITY.md](SECURITY.md), not in a public
+  issue.
+- **Privacy and terms:** [PRIVACY.md](PRIVACY.md) · [TERMS.md](TERMS.md). Polyspan runs on your own computer and has no
+  server of its own. Your contacts stay in your Google account and on your computer.
+- **Licence:** [MIT](LICENSE).
+
+<div align="center">
+
+<sub>Polyspan: you handle the conversations, Pounce handles the busywork.</sub>
+
+</div>

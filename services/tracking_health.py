@@ -34,5 +34,6 @@ def guard_before_send(settings, probe=check_tracking_endpoint):
     if not ok and settings.track_clicks:
         raise TrackingUnavailable(
             f"the tracking address is not reachable ({detail}), so tracked links in the emails would be broken. "
-            "Start Tailscale (and the tracking server), or set TRACKING_CLICKS=false in .env")
+            "Make sure the tracking server is running and TRACKING_BASE_URL answers over HTTPS (check your tunnel or "
+            "host), or set TRACKING_CLICKS=false in .env")
     return ok, detail

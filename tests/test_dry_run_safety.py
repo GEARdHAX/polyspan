@@ -66,10 +66,11 @@ class Spy:
     """Replaces build_outreach: records every call and refuses to hand out a sending outreach."""
 
     def __init__(self):
-        self.calls = []
+        self.calls, self.guards = [], []
 
-    def __call__(self, send, need_read=False):
+    def __call__(self, send, need_read=False, guard=None):
         self.calls.append(send)
+        self.guards.append(send if guard is None else guard)
         return None, SimpleNamespace(cfg={'tabs': {'02 - CEO and Founder': {}}}, resend=None)
 
 

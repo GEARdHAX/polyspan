@@ -1,24 +1,28 @@
 """Choose and load the environment file.
 
-By default the project's `.env` is used (found by walking up from this folder, as before). Set the
-environment variable POLYSPAN_ENV_FILE to use a different file, for example `.env.dev` (a development
-configuration with sending and tracking off; see `.env.dev.example`). A relative path is resolved against
-the project folder. Variables already set in the process are never overridden by a file.
+Order:
+1. `POLYSPAN_ENV_FILE`, if set (a relative path is resolved against the Polyspan home, see `services/paths.py`).
+2. `<POLYSPAN_HOME>/.env`, if `POLYSPAN_HOME` is set (the desktop app always sets it).
+3. Otherwise the project's `.env`, found by walking up from this folder, as before.
+
+Variables already set in the process are never overridden by a file.
 """
 import os
-from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
 
-ROOT = Path(__file__).resolve().parent.parent
+from services.paths import PROJECT_ROOT, home, resolve
+
+ROOT = PROJECT_ROOT
 
 
 def env_file():
     """Path of the env file to load, or '' if there is none."""
     chosen = os.getenv('POLYSPAN_ENV_FILE')
     if chosen:
-        path = Path(chosen)
-        return str(path if path.is_absolute() else ROOT / path)
+        return resolve(chosen)
+    if os.environ.get('POLYSPAN_HOME', '').strip():
+        return os.path.join(home(), '.env')
     return find_dotenv()
 
 

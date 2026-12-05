@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 from services.logger import get_logger
+from services.paths import resolve
 
 logger = get_logger(__name__)
 
@@ -88,7 +89,7 @@ def classify_fetch(ua, seconds_since_sent, min_delay):
 
 class TrackingStore:
     def __init__(self, db_path='data/tracking.db', clock=utcnow, min_delay=20):
-        self.db_path, self.clock, self.min_delay = db_path, clock, min_delay
+        self.db_path, self.clock, self.min_delay = resolve(db_path), clock, min_delay   # relative: Polyspan home
 
     # -- plumbing ---------------------------------------------------------
     def _connect(self):

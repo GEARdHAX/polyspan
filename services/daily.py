@@ -205,7 +205,8 @@ def run_daily(outreach, cfg, lock_path, log_path, *, send=False, limit=DEFAULT_L
             out['status'] = 'NOTHING_TO_SEND'
         elif not t_ok and outreach.track and outreach.track.track_clicks:
             say("     NOT SENDING: the tracking address is down and click tracking is on, so the links in the")
-            say("     emails would be broken. Fix Tailscale / the tracking server, or set TRACKING_CLICKS=false in .env.")
+            say("     emails would be broken. Start the tracking server and make sure TRACKING_BASE_URL answers")
+            say("     (check your tunnel or host), or set TRACKING_CLICKS=false in .env.")
             out['status'] = 'TRACKING_DOWN'
         elif not locks_open:
             say("     Sending is LOCKED in .env, so nothing was sent. For a one-time unlock without editing .env:")
