@@ -9,10 +9,9 @@ from services.logger import get_logger
 from services.tracking_service import TrackingService
 from services.email_template_service import EmailTemplateService
 from services.duplicate_prevention_service import DuplicatePreventionService
+from services.paths import resolve
 
 logger = get_logger(__name__)
-
-from services.paths import resolve
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Every file below lives in the Polyspan home (POLYSPAN_HOME, default: this folder); see services/paths.py.

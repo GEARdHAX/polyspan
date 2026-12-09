@@ -87,7 +87,7 @@ class ProgressGmail:
             self._on_attempt()
 
 
-# -- building blocks ----------------------------------------------------------------------------------------------------
+# -- building blocks ---------------------------------------------------------------------------------------------------
 def _store(ctx: AppContext, settings):
     from services.tracking_store import TrackingStore
 
@@ -167,7 +167,7 @@ def _config_errors(results: list[dict]) -> Optional[str]:
     return None
 
 
-# -- plan (dry run) -----------------------------------------------------------------------------------------------------
+# -- plan (dry run) ----------------------------------------------------------------------------------------------------
 def plan_campaign(ctx: AppContext, conn: sqlite3.Connection, campaign_id: int, progress: ProgressFn) -> dict[str, Any]:
     from backend.integrations.google import clients
 
@@ -197,7 +197,7 @@ def plan_campaign(ctx: AppContext, conn: sqlite3.Connection, campaign_id: int, p
     }
 
 
-# -- send ---------------------------------------------------------------------------------------------------------------
+# -- send --------------------------------------------------------------------------------------------------------------
 def _check_plan(conn: sqlite3.Connection, campaign_id: int, plan_job_id: int, confirm_count: int) -> dict:
     job = conn.execute('SELECT * FROM jobs WHERE id=?', (plan_job_id,)).fetchone()
     if job is None or job['kind'] != 'campaign.plan' or job['campaign_id'] != campaign_id:

@@ -226,7 +226,9 @@ def test_several_processes_starting_together_apply_each_migration_once(tmp_path)
         t.join(60)
     assert errors == []
     conn = connect(path)
-    assert [r['version'] for r in conn.execute('SELECT version FROM schema_migrations ORDER BY version')] == list(range(1, LATEST + 1))
+    assert [
+        r['version'] for r in conn.execute('SELECT version FROM schema_migrations ORDER BY version')
+    ] == list(range(1, LATEST + 1))
     conn.close()
 
 

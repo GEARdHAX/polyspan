@@ -58,7 +58,8 @@ def app_status(ctx: AppContext) -> dict[str, Any]:
          'message': 'Database ready' if db['ready'] else (
              db['error'] or ('No database yet' if not db['exists'] else 'The database needs an upgrade'))},
         {'id': 'google_client', 'ok': client['ok'],
-         'message': 'Google OAuth client found' if client['ok'] else 'Import your Google OAuth client (credentials.json)'},
+         'message': ('Google OAuth client found' if client['ok']
+                     else 'Import your Google OAuth client (credentials.json)')},
         {'id': 'google_sign_in', 'ok': auth['signed_in'] and auth['scopes_ok'],
          'message': 'Signed in to Google' if auth['signed_in'] and auth['scopes_ok'] else (
              'Sign in again: a permission is missing' if auth['signed_in'] else 'Not signed in to Google')},
@@ -169,7 +170,7 @@ def inspect_sheet(ctx: AppContext, conn: Optional[sqlite3.Connection], url: str,
     return out
 
 
-# -- explicit import of an existing installation ------------------------------------------------------------------------
+# -- explicit import of an existing installation -----------------------------------------------------------------------
 FILES = ('credentials.json', 'token.json', 'tab_mapping.json', os.path.join('logs', 'tracking.json'))
 
 

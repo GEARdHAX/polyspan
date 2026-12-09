@@ -78,9 +78,12 @@ def _public(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
     mappings = {r['variable_name']: r['source_column'] for r in conn.execute(
         'SELECT variable_name, source_column FROM column_mappings WHERE campaign_id=? ORDER BY id', (row['id'],))}
     last = conn.execute(
-        "SELECT id, kind, status, finished_at FROM jobs WHERE campaign_id=? AND kind IN ('campaign.plan','campaign.send') "
+        'SELECT id, kind, status, finished_at FROM jobs '
+        "WHERE campaign_id=? AND kind IN ('campaign.plan','campaign.send') "
         'ORDER BY id DESC LIMIT 1', (row['id'],)).fetchone()
-    sent = conn.execute("SELECT COUNT(*) FROM send_log WHERE campaign_id=? AND status='sent'", (row['id'],)).fetchone()[0]
+    sent = conn.execute(
+        "SELECT COUNT(*) FROM send_log WHERE campaign_id=? AND status='sent'",
+        (row['id'],)).fetchone()[0]
     return {
         'id': row['id'], 'name': row['name'], 'description': row['description'] or '',
         'campaign_type': cfg.get('campaign_type', 'other'),

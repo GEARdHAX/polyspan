@@ -30,8 +30,8 @@ def _row(conn: sqlite3.Connection, template_id: int) -> sqlite3.Row:
 
 
 def _variables(conn: sqlite3.Connection, template_id: int) -> list[str]:
-    return [r['variable_name'] for r in
-            conn.execute('SELECT variable_name FROM template_variables WHERE template_id=? ORDER BY id', (template_id,))]
+    return [r['variable_name'] for r in conn.execute(
+        'SELECT variable_name FROM template_variables WHERE template_id=? ORDER BY id', (template_id,))]
 
 
 def _public(conn: sqlite3.Connection, row: sqlite3.Row, *, full: bool) -> dict[str, Any]:

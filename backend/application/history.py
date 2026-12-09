@@ -59,8 +59,8 @@ def record_send_results(conn: sqlite3.Connection, campaign_id: int, job_id: Opti
                     conn.execute('UPDATE campaign_recipients SET status=?, last_attempt_at=? WHERE id=?',
                                  (recipient_status, stamp, recipient_id))
             conn.execute(
-                'INSERT INTO send_log(campaign_id, recipient_id, status, provider_message_id, error_code, error_message, '
-                'created_at, job_id) VALUES(?,?,?,?,?,?,?,?)',
+                'INSERT INTO send_log(campaign_id, recipient_id, status, provider_message_id, '
+                'error_code, error_message, created_at, job_id) VALUES(?,?,?,?,?,?,?,?)',
                 (campaign_id, recipient_id, log_status, r.get('message_id'), r.get('status'),
                  _short(r.get('detail')), stamp, job_id))
             if log_status == 'sent' and r.get('message_id'):
