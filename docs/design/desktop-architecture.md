@@ -192,6 +192,10 @@ that Python computed.
 4. **D-4** Code signing: buy a certificate later, or stay with local unsigned builds for now.
 5. **D-5** Safety locks stay editable only in the env file (recommended for the first version).
 6. **D-6** Packaged data folder under `%APPDATA%\Polyspan`, with an explicit import that never deletes originals.
+7. **D-7** Explicit **Quit** while a job is running (section 11.2): ask the user (recommended), or always let the job
+   finish in the background, or always stop it at the next safe point.
+8. **D-8** Start with Windows (section 11.1): **off by default and offered once** after the first successful set-up
+   (recommended), or on by default.
 
 ## 9. Order of work (each step reviewable on its own)
 
@@ -208,6 +212,16 @@ that Python computed.
 
 D1, D3 and campaign tasks 3, 4, 5 are independent of each other and of any Electron work.
 
+The performance and start-up requirements (section 11) are built **into** these steps, not added afterwards: a
+benchmark harness (step D5b) is written before the first screen, so that every later step is measured against it.
+
+| Step | Work | Depends on | Writes desktop code? |
+|---|---|---|---|
+| D5b | Benchmark harness and baseline numbers for the Python side (section 11.7) | D2 | no |
+| D6b | Tray-only start, single instance, start with Windows setting (section 11.1) | D6, D-8 | yes |
+| D7b | Idle sidecar shutdown, job survives closed window (section 11.2) | D4, D6 | yes |
+| D9 | Soak test (8-12 h) and release-gate review of the targets (section 11.7) | D6b, D7b | no |
+
 ## 10. Threats and mitigations
 
 | Threat | Mitigation |
@@ -220,3 +234,130 @@ D1, D3 and campaign tasks 3, 4, 5 are independent of each other and of any Elect
 | Corrupting stdout framing | fd-level stdout guard before legacy imports (3.3), with a test |
 | Opening a database from a newer version | Existing refusal in `migrations.py`; `hello` reports the schema version |
 | Tampered packaged app | Electron fuses + ASAR integrity; code signing once D-4 is decided |
+
+## 11. Performance, start-up and resource efficiency
+
+The app is meant to be a **small, daily-use Windows program** that costs almost nothing while it is not being used.
+The goals below are **targets to measure**, not claims; nothing in the website, README or release notes may state a
+number until section 11.7 has produced it.
+
+### 11.1 Start with Windows, tray, one instance
+
+- **Start with Windows** is a setting inside the app, using the per-user login item of Windows (`HKCU` Run key through
+  `app.setLoginItemSettings`). It needs **no administrator rights**, and no Windows service is installed. The
+  start-up entry passes `--hidden`.
+- With `--hidden` (and after any start with Windows), Electron main creates **only the tray icon**. The renderer
+  window is created the first time the user opens Polyspan, and destroyed again when it is closed after a grace period.
+- Closing the window **hides to the tray**. The tray menu offers *Open Polyspan*, *Start with Windows* (check box) and
+  *Quit*.
+- `app.requestSingleInstanceLock()`: a second launch opens (or creates) the window of the first instance and exits.
+  Only one sidecar can exist, because only one main process can exist.
+- The setting is written by Electron main to its own user-data folder, not to the env file, and never touches the
+  safety locks.
+
+### 11.2 Background life cycle
+
+| Situation | Behaviour |
+|---|---|
+| App started with Windows | Tray only. No window, **no Python at all**. |
+| User opens a screen that needs data | Main starts the sidecar on first request (lazy), then answers from a read-only connection. |
+| No request for **5 minutes** and no job running | Main sends `shutdown`; the sidecar exits. The next request starts it again. The idle timer is armed only after a request finishes and is cleared when one starts. |
+| Window closed | Hide to tray. A running job is **not** affected. |
+| Job running, window and tray both fine | The job worker keeps running. The sidecar stays up while a job is running (it relays events). |
+| Electron main crashes while a job runs | The sidecar exits on end of input (3.4), but the **worker is a separate process that finishes its job** (it holds the `RunLock` and writes to SQLite). A restarted app catches up through `jobs.list`. Safe because a send interrupted at a bad moment becomes `uncertain` and is never retried. |
+| Explicit **Quit**, no job | Clean shutdown: sidecar `shutdown`, then tray removed, then process exit. |
+| Explicit **Quit**, job running | Decision D-7. Recommended: ask. *Let it finish in the background* keeps the worker (nothing else of the app stays); *Stop at the next safe point* uses the cooperative cancel (4.4). |
+
+Changes to earlier sections: 3.4 gains "the sidecar is started on demand and may also exit after 5 idle minutes; a
+restart for that reason is not a crash and does not count against the back-off"; 3.1 gains "the worker is not a child
+that dies with the sidecar" (spawned detached, hidden, own process group on Windows).
+
+### 11.3 CPU
+
+- **Events instead of polling.** Job progress and completion arrive as events over the pipe (4.1). The renderer never
+  runs a timer to ask "is it done yet".
+- **Dashboard refresh.** Data is read when a screen opens, when the window gets focus, and when the user presses
+  *Refresh*. The scheduled refresh task also writes the database while the app is open; to show its news without
+  polling, main watches the **data folder** with an operating-system file-change notification (`fs.watch`), debounced
+  to at most one re-query per 2 seconds, and only while the window is visible. No watcher runs while the window is
+  hidden. If this proves unreliable in measurement, fall back to "refresh on focus" only.
+- **No idle timers.** The only timers are the 5-minute idle shutdown and short debounces. Each is a single `setTimeout`
+  that is cleared when it is no longer needed.
+- **Heavy work stays off the main thread.** Electron main only forwards messages. Parsing, SQL, rendering a large
+  preview and all network calls happen in Python or in the renderer, never in main.
+- **Incremental updates.** Events carry the changed item (a job's counters, one recipient row) so the renderer updates
+  that row, not the whole list.
+
+### 11.4 Memory
+
+- Routes and heavy components (campaign builder, preview, charts) are loaded with `React.lazy`; the first window
+  contains only the shell.
+- **Every list method takes `limit` and a cursor** and has a maximum page size (default 50, maximum 200). A method that
+  could return a whole history or the full contact list is rejected in review. Counts come from `COUNT(*)` queries, not
+  from loading rows.
+- Records live in one place. The renderer keeps a keyed cache (id to record) and views are built from it; lists hold
+  ids, not copies. Large previews are rendered on demand and dropped when the screen closes.
+- Every `addEventListener`, subscription, `setTimeout` and `fs.watch` has a matching clean-up in the same component or
+  module. A lint rule (`react-hooks/exhaustive-deps` as an error) and a test that mounts and unmounts each screen
+  and asserts that the listener count returns to zero back this up.
+- Leaks are found by measurement (11.7), not by guessing: heap snapshots before and after repeated open/close cycles.
+
+### 11.5 Python and SQLite
+
+- Python stays the **only** place with business rules (section 1). Nothing here moves a rule into JavaScript.
+- The sidecar uses **read-only** connections (`connect(..., read_only=True)`), opened per request or kept for a short
+  time and closed with the sidecar. A status query reads indexed columns or `COUNT(*)`, never scans a table to filter in
+  Python. A test pins this with `EXPLAIN QUERY PLAN` for each status query.
+- Anything that writes or calls Google runs in a **worker process** that exits when its job ends. A test asserts that no
+  worker process remains after success, failure and cancel.
+- No background writes: the sidecar writes nothing while idle (no heartbeat rows, no "last seen" updates). Job state is
+  written only when it changes.
+- The `RunLock` is the only coordination between the app, workers and the scheduled tasks. No second lock, no extra
+  lock file.
+
+### 11.6 Windows integration
+
+- The scheduled refresh (every 15 minutes) and the tracking server (at logon) are **not changed or replaced**, and keep
+  working when the app is closed or not installed. The app shows their health only (section 1).
+- All child processes are started with `windowsHide: true` and an argument array (3.4); no console window ever appears.
+- Install is **per user** (NSIS, section 7): no administrator rights, no Windows service, no driver, no system-wide
+  registry key. Start with Windows uses the `HKCU` Run key only; uninstalling removes it.
+
+### 11.7 Measuring it
+
+A script (`scripts/bench/`) and a short manual checklist produce the numbers below on a real Windows machine. Results
+are stored in `docs/design/benchmarks.md` with the machine, versions and date. Python-side numbers are measured first
+(D5b), Electron-side after D6.
+
+| What | How | Target to validate (not a claim) |
+|---|---|---|
+| Cold start to tray icon | Time from process start to tray ready, 10 runs, first run after reboot noted separately | Recorded; goal is well under the time a user notices |
+| First dashboard paint | Time from *Open Polyspan* to data on screen, including lazy sidecar start | Recorded; sidecar start reported separately |
+| Idle CPU | Average CPU of the whole process tree over 10 minutes, after start-up settles (first 2 minutes ignored) | About 0 % |
+| Idle memory | Working set of every Polyspan process, tray only and with window hidden | Recorded; goal: no Python process at all when idle |
+| Idle processes | Process count 6 minutes after the last request | No sidecar, no worker; exactly one main |
+| Idle network | A packet capture (or `netstat` sampling) of 10 idle minutes | No connection initiated by the app |
+| Idle disk writes | File-system activity of the data folder over 10 idle minutes (Process Monitor) | No writes by the app |
+| Campaign run | Wall time, peak memory and CPU of a plan and a (dry-run) send of 1,000 and 10,000 recipients | Recorded; memory must not grow with the recipient count beyond the page size |
+| Large preview | Time and peak memory to render a preview for a 10,000-row source | Recorded; paged |
+| Soak, 8-12 hours | Window opened and closed every 15 minutes, scheduled refresh running, one dry-run job per hour; memory sampled every minute | Memory returns to a stable level; no sustained growth; no duplicate or stuck process |
+
+A target that is missed is reported and fixed or explicitly accepted by the maintainer; it is not edited out.
+
+### 11.8 Safeguards that do not change
+
+`DRY_RUN` and `ENABLE_EMAIL_SENDING` stay closed by default and are not settable over IPC. Duplicate-send prevention
+(`tab|email` keys, reservation, last-moment re-check) is untouched. An uncertain send is never retried automatically.
+The `RunLock` and the scheduled tasks keep today's behaviour. No Python business logic is rewritten in JavaScript. The
+518-test baseline stays green, and each item above comes with its own tests (idle shutdown with a fake clock, a job that
+survives a closed window, no leftover workers, page-size limits, listener clean-up).
+
+### 11.9 Honest limits
+
+- An Electron process that stays resident in the tray has a memory floor of tens of megabytes, because it carries a
+  browser runtime. The design reduces what it adds (no window, no Python, no timers) but cannot reach zero memory. The
+  alternative that does is no resident process, relying on the scheduled tasks only; Tauri (section 2) is smaller but
+  adds Rust. If measurement shows the resident cost is unacceptable, the fallback is "no tray: start the app only when
+  the user opens it".
+- Operating-system file notifications can be missed on some network or cloud-synced folders. The data folder under
+  `%APPDATA%` is local, which is why this design needs that location (D-6).
