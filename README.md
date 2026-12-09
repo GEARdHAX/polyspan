@@ -440,7 +440,7 @@ There are no dates: Polyspan is built by volunteers. Full roadmap: [docs/ROADMAP
 | [Scheduled refresh](docs/refresh-task.md) | Refreshing replies and bounces automatically on Windows |
 | [Architecture](docs/ARCHITECTURE.md) | How the code fits together |
 | [Implementation status](docs/IMPLEMENTATION_STATUS.md) | What is done, drafted and planned |
-
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Common errors, their causes and safe fixes |
 ---
 
 ## 🔒 Security, privacy and licence

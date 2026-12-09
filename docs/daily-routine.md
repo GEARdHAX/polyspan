@@ -195,19 +195,5 @@ Statuses only move forward. Anything else you type (`UNSUBSCRIBED`, `DO_NOT_TRAC
 
 ## 7. If something goes wrong
 
-* **"REFRESH FAILED ... Nothing was sent"**: Gmail or the Sheet could not be read. Run `python run.py tabs` (it asks you to sign in to Google again if needed), then re-run.
-* **"Another Polyspan job is running"**: the background refresh is mid-run. Wait a minute.
-* **"UNCERTAIN SEND"**: Gmail may or may not have sent it. Check your Sent folder, then `track resolve`. Never re-send blindly.
-* **A row shows `SKIP_*`**: the reason is in the name (`SKIP_MISSING_FIELDS`, `SKIP_INVALID_EMAIL`, `SKIP_REPLIED_ELSEWHERE`, ...). The "NEEDS YOUR ATTENTION" section tells you the fix.
-* **Statuses stopped updating**: run the refresh `-Status` command above. If the result code is not `0`, read the last lines of `logs\refresh.log`.
-* **"tracking address: NOT REACHABLE"** in the daily report: the tracking server, or the tunnel or host behind `TRACKING_BASE_URL`, is down. With click tracking on, `daily --send` and `send` refuse to run until it answers (links would be dead). Check:
-  1. the tracking server is running (`install_tracker_task.ps1 -Status`);
-  2. `TRACKING_BASE_URL/healthz` answers `ok`.
-
-  Then reconnect your tunnel or host. With Tailscale Funnel: connect the Tailscale app or run `tailscale up`, then check `tailscale funnel status`; if it says "No serve config", run `tailscale funnel --bg 8787`. Or set `TRACKING_CLICKS=false` to send without click links.
-* **No opens are being recorded**: check:
-  - tracking is on (`TRACKING_ENABLED=true`);
-  - the server is running (`install_tracker_task.ps1 -Status`);
-  - `TRACKING_BASE_URL/healthz` answers `ok`;
-  - the PC was on.
-* **Google sign-in expired**: `python run.py tabs` signs you in again.
+For common errors, their exact messages, causes, and fixes, see the
+[central Troubleshooting guide](TROUBLESHOOTING.md).
