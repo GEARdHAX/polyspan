@@ -478,6 +478,22 @@ class OutreachIntegrationTests(unittest.TestCase):
     def statuses(self, res):
         return {(r['tab'], r.get('row')): r['status'] for r in res}
 
+    def test_cancel_after_reservation_stops_at_the_next_recipient(self):
+        svc = self.make()
+        cancel = False
+
+        def on_reserve(_conn, _id):
+            nonlocal cancel
+            cancel = True
+
+        svc.on_send_reserved = on_reserve
+        svc.send_cancelled = lambda: cancel
+        results = svc.process_all()
+        self.assertEqual(sum(row['status'] == 'SENT' for row in results), 1)
+        self.assertEqual(len(self.gmail.sent), 1)
+        self.assertEqual(len(self.store.message_rows(state='sent')), 1)
+        self.assertEqual(self.store.uncertain_messages(), [])
+
     def test_default_sends_plain_only_and_records_everything(self):
         res = self.make().process_all()
         self.assertEqual(sum(r['status'] == 'SENT' for r in res), 4)

@@ -1,10 +1,11 @@
-"""Read-only JSON-lines IPC service for Polyspan."""
+"""JSON-lines IPC service for Polyspan."""
 
 from __future__ import annotations
 
 import json
 import os
 import sys
+from threading import Event, Lock, Thread
 
 PROTOCOL_VERSION = 1
 MAX_LINE_BYTES = 1024 * 1024
@@ -30,7 +31,7 @@ def _response(request_id, *, result=None, error=None):
     return response
 
 
-def _handle_request(request):
+def _handle_request(request, jobs=None):
     if not isinstance(request, dict):
         raise IPCError("invalid_request", "Request must be a JSON object.")
 
@@ -64,10 +65,18 @@ def _handle_request(request):
             "database_path": db_path,
         }
 
+    if jobs is not None and method in ("jobs.start", "jobs.list", "jobs.get", "jobs.cancel"):
+        from backend.application.errors import AppError
+
+        try:
+            return jobs.request(method, request.get("params", {}))
+        except AppError as exc:
+            raise IPCError(exc.code, exc.message) from exc
+
     raise IPCError("unknown_method", f"Unknown method: {method}")
 
 
-def _process_line(raw_line):
+def _process_line(raw_line, jobs=None):
     request_id = None
 
     try:
@@ -90,7 +99,7 @@ def _process_line(raw_line):
         request_id = request.get("request_id")
 
     try:
-        result = _handle_request(request)
+        result = _handle_request(request, jobs)
         return _response(request_id, result=result)
     except IPCError as exc:
         return _response(
@@ -118,8 +127,34 @@ def _claim_protocol_stdout():
 
 
 def main():
-    protocol_stdout = _claim_protocol_stdout()
+    from backend.jobs.manager import JobManager
 
+    protocol_stdout = _claim_protocol_stdout()
+    jobs = JobManager()
+    stop = Event()
+    output_lock = Lock()
+    dispatch_lock = Lock()
+
+    def write(message):
+        with output_lock:
+            if stop.is_set():
+                return
+            protocol_stdout.write(json.dumps(message, separators=(",", ":")) + "\n")
+            protocol_stdout.flush()
+
+    def watch_jobs():
+        while not stop.wait(0.5):
+            try:
+                with dispatch_lock:
+                    for event in jobs.events():
+                        write({"protocol_version": PROTOCOL_VERSION, **event})
+            except BrokenPipeError:
+                return
+            except Exception:
+                print("Job progress could not be read.", file=sys.stderr)
+
+    watcher = Thread(target=watch_jobs, daemon=True)
+    watcher.start()
     try:
         while True:
             raw_line = sys.stdin.buffer.readline(MAX_LINE_BYTES + 1)
@@ -135,8 +170,7 @@ def main():
                         "message": "Request exceeds the 1 MiB limit.",
                     },
                 )
-                protocol_stdout.write(json.dumps(response, separators=(",", ":")) + "\n")
-                protocol_stdout.flush()
+                write(response)
 
                 # Discard the remainder of this oversized line.
                 while raw_line and not raw_line.endswith(b"\n"):
@@ -154,12 +188,15 @@ def main():
                     error={"code": "empty_request", "message": "Request line is empty."},
                 )
             else:
-                response = _process_line(raw_line)
+                with dispatch_lock:
+                    write(_process_line(raw_line, jobs))
+                continue
 
-            protocol_stdout.write(json.dumps(response, separators=(",", ":")) + "\n")
-            protocol_stdout.flush()
+            write(response)
     finally:
-        protocol_stdout.close()
+        stop.set()
+        with output_lock:
+            protocol_stdout.close()
 
 
 if __name__ == "__main__":

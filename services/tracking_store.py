@@ -137,7 +137,7 @@ class TrackingStore:
         return hashlib.sha256((salt + str(client_id)).encode()).hexdigest()[:16]
 
     # -- sending lifecycle ------------------------------------------------
-    def reserve_send(self, send_key, tab, row_no, recipient, campaign, subject, tracking_enabled):
+    def reserve_send(self, send_key, tab, row_no, recipient, campaign, subject, tracking_enabled, *, on_reserve=None):
         """Atomically claim a send. Returns (state, row): 'reserved' | existing state."""
         with self._tx() as c:
             row = c.execute('SELECT * FROM messages WHERE send_key=?', (send_key,)).fetchone()
@@ -149,7 +149,10 @@ class TrackingStore:
                 'tracking_enabled,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
                 (send_key, 'sending', tid, campaign, tab, row_no, recipient.lower(), subject,
                  1 if tracking_enabled else 0, iso(self.clock())))
-            return 'reserved', dict(c.execute('SELECT * FROM messages WHERE send_key=?', (send_key,)).fetchone())
+            message = dict(c.execute('SELECT * FROM messages WHERE send_key=?', (send_key,)).fetchone())
+            if on_reserve is not None:
+                on_reserve(c, message['id'])
+            return 'reserved', message
 
     def finalize_sent(self, message_id, gmail_message_id, thread_id=None):
         with self._tx() as c:
