@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
+from pathlib import Path
 
 
 def _enable_wal(conn: sqlite3.Connection, attempts: int = 100, pause: float = 0.1) -> None:
@@ -20,16 +21,25 @@ def _enable_wal(conn: sqlite3.Connection, attempts: int = 100, pause: float = 0.
 
 
 def connect(db_path: str, *, timeout: float = 30.0, read_only: bool = False) -> sqlite3.Connection:
-    """Open `db_path` in autocommit mode so callers control transactions explicitly.
+    """Open SQLite in autocommit mode.
 
-    `read_only=True` never creates the folder, never changes the journal mode and refuses every write."""
-    if not read_only and db_path != ':memory:':
-        os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
-    conn = sqlite3.connect(db_path, timeout=timeout, isolation_level=None)
+    Read-only connections use SQLite URI mode=ro and query_only, so they cannot
+    create a missing database or modify an existing one.
+    """
+    if read_only and db_path != ':memory:':
+        uri = Path(db_path).resolve().as_uri() + '?mode=ro'
+        conn = sqlite3.connect(uri, timeout=timeout, isolation_level=None, uri=True)
+    else:
+        if not read_only and db_path != ':memory:':
+            os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+        conn = sqlite3.connect(db_path, timeout=timeout, isolation_level=None)
+
     conn.row_factory = sqlite3.Row
     conn.execute('PRAGMA foreign_keys=ON')
+
     if read_only:
         conn.execute('PRAGMA query_only=ON')
     else:
         _enable_wal(conn)
+
     return conn
