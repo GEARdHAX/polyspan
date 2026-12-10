@@ -15,6 +15,7 @@ Closes #
 - [ ] Tests added or updated, and the full test suite passes
 - [ ] Documentation updated where behaviour, commands or settings changed
 - [ ] The branch name and commit messages follow CONTRIBUTING.md
+- [ ] This pull request targets the right base branch (`desktop-app` for desktop tasks, otherwise `main`)
 - [ ] No breaking changes (or they are described above)
 
 ## Security considerations
