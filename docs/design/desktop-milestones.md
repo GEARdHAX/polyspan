@@ -227,16 +227,343 @@ the design document in the same pull request that adds the screen.
 Creating or editing scheduled tasks, editing the settings file, enabling sending, templates editing, campaigns, a shared
 OAuth client, a Google-verified app.
 
-## M3 to M8: outline (to be specified before each starts)
+## How the milestones relate to the older campaign-engine plan
 
-| Milestone | Goal | Existing draft code to start from | Questions to settle first |
+[campaign-engine.md](campaign-engine.md) (section 6) lists backend tasks 1 to 14. The milestones below are the
+desktop view of the same work. Do not do a task twice: where a milestone says "builds on task N", the backend part is
+that task, and the milestone adds the contract methods and the screens.
+
+| Milestone | Builds on campaign-engine task | Draft code in `backend/application/` (untested) |
+|---|---|---|
+| M3 Templates | 3 (template CRUD); 2 is done | `templates.py` |
+| M4 Sources and campaigns | 4 (CSV provider), 5 (Sheets provider), 6 (column mapping), 7 (campaign configuration) | `campaigns.py`, `setup.inspect_sheet` |
+| M5 Plan and send | 8 (preview), 9 (execution) | `runner.py`, `backend/jobs/` |
+| M6 History and tracking | none new; reuses `services/reports.py` | `history.py` |
+| M7 Packaging | none | none |
+| M8 Performance sign-off | none | none |
+| (not in the MVP) | 10 (follow-up steps), 11 (legacy migration) | none |
+
+Task 12 (typed contracts) is D5 in the tracking issue. Task 13 (Electron UI) is M1 to M6. Task 14 (regression tests) is
+continuous: the existing suite stays green in every milestone.
+
+**Facts about the draft code that the milestones depend on** (read on 2026-12-09; none of it is tested):
+- `campaigns.py` supports **Google Sheets only**. There is no CSV provider yet.
+- Campaign types are `recruiter`, `founder`, `cold`, `followup`, `other`. The default send limit is 50, the
+  maximum 500. The status column defaults to `Merge status`.
+- Duplicate-send keys stay `<worksheet name>|<email>`, so anyone already emailed from a tab with that name is never
+  emailed again from it, whatever started the send.
+- A campaign cannot be changed while it runs, and it cannot be deleted once it has sending history.
+- `plan_campaign` is a dry run that returns a plan token (a hash of the campaign version and the rows that would be
+  sent), an expiry 10 minutes ahead, and a `sending_allowed` flag. `send_campaign` refuses unless the safety locks are
+  open, the plan belongs to the campaign, has not expired, was not made stale by an edit, and the confirmed number
+  equals the plan's number of unique recipients.
+- `history.send_log` and `history.runs` take a `limit` but have **no cursor**. `list_campaigns` and
+  `list_templates` take no paging at all. Paging is added by the milestone that first needs it.
+- Open-rate, reply and bounce counts are **not** in `history.summary`; they come from `services/reports.py`
+  (`track report`).
+
+**Writes are jobs.** Section 4.4 of the design document says anything that writes or calls Google is a job. Small local
+writes (saving a template) are the one open question. D5 decides whether short local writes may be direct calls. Until
+then, the milestones below call them jobs.
+
+## M3. Templates: create, edit, preview
+
+**Goal.** Create, edit, duplicate, preview and delete templates in the app, with the existing template engine
+checking them. A template is plain text (a subject and a body with `{{ variable }}` placeholders), never HTML.
+
+**Builds on** campaign-engine task 3 and `backend/application/templates.py` (`save_template`, `validate`, `preview`,
+`delete_template`, `import_folder`), and the template engine in `backend/domain/`.
+
+### Screens
+1. **Templates list** (from M1) gains *New*, *Duplicate*, *Delete* and *Import from folder*.
+2. **Editor.** Fields: name, description, subject, body. A read-only panel lists the variables found in the text. A
+   problems list shows what the engine rejected, in plain words. A banner warns when the text still contains the
+   sample marker (for example "[Your Name]"), because a send is refused while it does.
+3. **Preview panel.** One input per variable, pre-filled with an example, and the rendered subject and body, plain
+   text only. It reports missing variables and values the engine does not allow.
+4. **Dialogs.** Unsaved changes; delete confirmation, which explains when a template is used by campaigns and cannot
+   be deleted; "a campaign that uses this template is running" when saving is blocked.
+
+### Operations
+| Method | Kind | Result | Note |
 |---|---|---|---|
-| **M3 Templates** | Create, edit, validate, preview and delete templates with variables | `templates.py` (`save_template`, `validate`, `preview`, `delete_template`, `import_folder`), `backend/domain/` | Editor: plain text or rich? Show warnings from the existing send-time template check? Preview with sample data only. |
-| **M4 Sources and campaigns** | Pick a Google Sheet (pasted URL, read-only scope) or CSV, map columns, save a campaign | `setup.inspect_sheet`, `campaigns.py` | Column mapping UI; how SQLite stays the source of truth for CSV contacts; the `tab\|email` duplicate keys. |
-| **M5 Plan and send** | Plan, plan token, confirm the count, progress, cancel; dry run by default | `runner.py` (`plan_campaign`, `_check_plan`), `backend/jobs/` | Wording of the confirmation; what is shown when the safety locks are closed ("sending is off"); never retry an uncertain send. |
-| **M6 History and tracking** | Paginated sent, opened, replied and bounced views; export | `history.py` (`send_log`, `summary`, `runs`, `tail_log`) | Which exports; privacy of addresses on screen. |
-| **M7 Packaging** | Per-user installer with the packaged Python | none | Decisions D-4 (signing) and D-6 (data folder) must be settled. |
-| **M8 Performance sign-off** | Targets measured and recorded, 8 to 12 hour soak | benchmark harness from D5b | Hardware used and reported. |
+| `templates.save` | job (see "Writes are jobs") | the stored template | Create without `id`, update with `id`. Conflicts: duplicate name; a running campaign uses it. |
+| `templates.delete` | job | `deleted` id | Refused while any campaign uses it. |
+| `templates.import_folder` | job | imported, skipped with reasons | Reads `<name>.txt` and `<name>_subject.txt` pairs; never changes the files. |
+| `templates.preview` | query | ok, problems, variables, missing, subject, body | Pure: nothing is stored. |
 
-Each of these gets its own section in this file, written in the same format as M1 and M2 and reviewed by the
-maintainer, before its first task issue is created.
+### Data and safety
+- Text is shown and edited as plain text. The body is never rendered as HTML, and there is no
+  `dangerouslySetInnerHTML`.
+- Validation and rendering happen only in Python. The renderer never decides whether a template is valid.
+- A template with sample text cannot be sent (checked again at send time in M5).
+- Imports never delete or change the original files.
+
+### Performance
+- The editor sends at most one preview request per half second, as a single debounced call, and none while the
+  window is hidden. The contract sets a maximum body size; the task decides the number.
+- The editor route is lazy-loaded.
+
+### Tests
+Python: save, update, duplicate name, delete while used, import skipping existing names and missing subject files,
+preview with missing and disallowed values. Renderer: each dialog and state; HTML in a template is shown as text;
+unsaved-changes prompt; keyboard path; listener clean-up.
+
+### Done when
+- [ ] A template can be created, edited, previewed, duplicated, deleted and imported from the app.
+- [ ] Every rule listed under "Data and safety" is covered by a test.
+- [ ] The existing tests still pass, plus the new ones.
+
+### Not included
+HTML or rich-text templates, attachments, variable defaults, a template library, sharing.
+
+## M4. Sources and campaigns: build a campaign
+
+**Goal.** Build and save a campaign: choose a Google Sheet by pasting its address, pick the worksheet, choose a
+template, map columns to variables, and set the options. Nothing is sent.
+
+**Builds on** campaign-engine tasks 4 to 7, `backend/application/campaigns.py` and `setup.inspect_sheet`. The draft
+supports Google Sheets only. **Open decision:** whether CSV contacts are part of the MVP. CSV needs a provider that
+stores contacts in SQLite (task 4); if it is out, M4 is Sheets only and CSV moves to the roadmap.
+
+### Screens
+1. **Campaigns list.** Paged table with name, type, template, worksheet, sent count and the last job's state.
+2. **Campaign builder**, as steps: (1) name, description and type; (2) source: paste the spreadsheet address, then
+   choose the worksheet from the list the app reads; (3) template; (4) column mapping, with suggested matches
+   (names match when equal ignoring case, spaces and underscores), the email column guessed from the headers, and the
+   status column (default `Merge status`) that must differ from the email column; (5) options: attach resume
+   (yes or no) and the send limit (1 to 500, default 50); (6) review and save.
+3. **Problems** are shown next to the field they belong to, from the list the Python side returns, for example "choose
+   the column that holds the email address".
+4. **Conflicts:** a name already used; the campaign is running; deleting a campaign that has sending history is
+   refused with the reason.
+
+### Operations
+| Method | Kind | Note |
+|---|---|---|
+| `sheets.inspect` | job (reads Google) | Returns worksheets, headers and a few sample rows only. Read-only scope. |
+| `campaigns.list` | query | Paged (`limit`, cursor). The draft returns everything: add paging. |
+| `campaigns.get` | query | One campaign with its mappings. |
+| `campaigns.save` | job | Create or update; runs in one transaction; refused while the campaign runs. |
+| `campaigns.delete` | job | Refused when it has sending history. |
+
+### Data and safety
+- The spreadsheet is chosen by pasted address, parsed on the Python side; only `docs.google.com` addresses and bare ids
+  are accepted. The app asks for the read-only Sheets permission; there is no Drive access.
+- Duplicate-send keys stay `<worksheet name>|<email>`. Saving a campaign never changes the keys of existing history.
+- The renderer sees headers and a few sample rows, never a whole sheet.
+- Safety locks are not shown as settings anywhere in the builder.
+
+### Performance
+- Lists are paged. Inspecting a sheet reads headers and a bounded number of rows, not the whole worksheet.
+- The builder is lazy-loaded and keeps one copy of the campaign draft in state.
+
+### Tests
+Python: address parsing (valid, invalid, bare id), auto-mapping, email-column guess, every validation problem, save
+and update in a transaction, name conflict, update while running, delete with and without history. Renderer: each
+step and state, problems shown beside the right field, keyboard path, listener clean-up.
+
+### Done when
+- [ ] A campaign can be created, edited and deleted (when allowed) entirely from the app.
+- [ ] Existing duplicate-send keys and history are untouched by saving a campaign (tested).
+- [ ] The CSV decision is recorded, and the milestone matches it.
+- [ ] The existing tests still pass, plus the new ones.
+
+### Not included
+Follow-up sequences, importing the old `tab_mapping.json` (legacy migration), write-back with extra permissions, a
+spreadsheet picker that browses Drive, scheduling.
+
+## M5. Plan and send: the safe send
+
+**Goal.** From a saved campaign, run a dry run, review exactly what would be sent, confirm the number, send with
+progress, and stop safely if asked. **This is the milestone where the safety rules matter most.** Reviewers check
+each rule below against the code before anything merges.
+
+**Builds on** campaign-engine tasks 8 and 9, `backend/application/runner.py` (`plan_campaign`, `send_campaign`) and
+`backend/jobs/`.
+
+### Screens
+1. **Campaign detail** with a *Run a dry run* button and the history of runs for that campaign.
+2. **Plan result.** The number of unique recipients that would be emailed, the number of duplicate rows, the number
+   that need attention, counts by status, a paged table of rows with the reason for each skip, and previews of the
+   first few messages as plain text. It shows the expiry time as text (no live countdown). Problems are blocking
+   banners: the worksheet was not found, columns are missing, or the template still has sample text.
+3. **Sending is off.** When the plan says `sending_allowed` is false, the Send button is disabled and the screen says
+   that sending is switched off, and that the settings file is the only place to change it. There is no toggle.
+4. **Confirm.** The user types the number of emails that the plan reports. The Send button stays disabled until the
+   number matches.
+5. **Progress.** The current stage and `attempted / total`, updated by events, and a *Stop* button.
+6. **Result.** Sent, failed, uncertain and cancelled counts, with a plain explanation of each. An **uncertain** send
+   is explained as "may or may not have been delivered; Polyspan will never retry it automatically; check your Sent
+   folder", and appears under "needs attention" in M6.
+
+### Operations
+| Method | Kind | Note |
+|---|---|---|
+| `campaigns.plan` | job | A dry run. Returns the plan, the token and the expiry (10 minutes). Sends nothing and writes nothing to the sheet. |
+| `campaigns.send` | job | Needs the plan's job id and the confirmed count. Refused as `SENDING_LOCKED` when the locks are closed. |
+| `jobs.cancel` | query-with-effect | Cooperative: the worker stops at the next recipient, never between reservation and the Gmail call. |
+| `jobs.get`, `jobs.list` | query | Let a reopened window catch up. |
+
+### Rules that must hold (each needs a test)
+1. The safety locks (`DRY_RUN`, `ENABLE_EMAIL_SENDING`) are read fresh from the settings file, never from the
+   renderer, and are not changeable over IPC.
+2. The renderer never sends a recipient list. It names a campaign and confirms a plan that Python computed.
+3. A send is refused if the plan expired, belongs to another campaign, did not finish, or the campaign or template
+   was edited after it.
+4. The confirmed number must equal the plan's number of unique recipients, and the send never exceeds it.
+5. Before sending, the check for replies and bounces must complete; if it fails, nothing is sent (fail closed).
+6. Just before sending, the plan is recomputed; if the sheet or the history changed, nothing is sent.
+7. Duplicate prevention and the reservation of each send are done by the existing engine, unchanged.
+8. An uncertain send is never retried automatically, and cancelling cannot cause a double send.
+9. Only one job at a time (the existing `RunLock`, shared with the scheduled refresh).
+
+### Performance
+- Progress and completion are events, not polling. The plan returns a bounded number of rows and says when it
+  truncated them.
+- A running send is not stopped by closing the window; the sidecar stays up while a job runs.
+
+### Tests
+Fakes only: no real email or Google, ever. Python: every rule above, including a locked send, an expired plan, an
+edited campaign, a wrong confirmed count, a stale plan, a failed refresh, a lock held by another job, a cancel in the
+middle and an uncertain result. Renderer: the confirm step, the disabled Send button, the progress and result states.
+
+### Done when
+- [ ] A dry run and a (fake) send work end to end in the app with fakes, and a reviewer has checked each of the nine
+      rules against the code.
+- [ ] The maintainer has done one real send of one email to their own address with the locks opened by hand.
+- [ ] The existing tests still pass, plus the new ones.
+
+### Not included
+Scheduling, pause and resume, follow-up sequences, retrying an uncertain send, opening the safety locks from the app.
+
+## M6. History and tracking: see what happened
+
+**Goal.** Show what was sent, what needs a human decision, and what happened afterwards (opened, replied, bounced),
+with a safe export and a log viewer. Everything here is read-only.
+
+**Builds on** `backend/application/history.py` (`send_log`, `summary`, `runs`, `tail_log`) and the report code in
+`services/reports.py` that `python run.py track report` uses.
+
+### Screens
+1. **Runs.** Paged list of dry runs and sends: kind, state, campaign, times and a short summary; a detail view.
+2. **Send log.** Paged, filterable by campaign and status.
+3. **Needs attention.** The sends that are `uncertain` or stuck in `sending`, with the explanation from M5.
+4. **Tracking summary.** Sent, opened, replied and bounced counts. These come from the existing report code, not from
+   new counting logic in the renderer.
+5. **Logs.** A read-only viewer for the application, refresh, desktop and worker logs, the last lines only, with email
+   addresses and long tokens masked by Python.
+
+### Operations
+| Method | Kind | Note |
+|---|---|---|
+| `history.runs` | query | Paged. The draft has `limit` only: add a cursor. |
+| `history.send_log` | query | Paged and filterable. Same. |
+| `history.summary` | query | Includes the "needs attention" list. |
+| `tracking.report` | query | Wraps the existing report code. |
+| `logs.tail` | query | Bounded lines; masking done in Python. |
+| `history.export_csv` | job | Written by Python to a path chosen in a dialog opened by the main process. |
+
+### Data and safety
+- Read-only: there is no delete, resend or status edit anywhere in M6.
+- Email addresses are personal data. They are shown to the user in their own history, but never written to logs, and
+  the export dialog says that the file contains addresses.
+- **CSV injection:** every exported cell that starts with `=`, `+`, `-` or `@` is prefixed so a spreadsheet cannot run
+  it as a formula.
+- Tokens and secrets never appear in any message or log line shown.
+
+### Performance
+- Every list is paged and counts come from `COUNT(*)` queries. The log viewer reads only the tail of a file.
+- The export streams rows; it does not build the whole file in memory.
+
+### Tests
+Python: paging with cursors, filters, the needs-attention list, masking of emails and tokens in log lines, the export
+(including formula-prefix cases and an empty history). Renderer: each screen and state, keyboard path, listener
+clean-up.
+
+### Done when
+- [ ] All five screens work against a demo home with history.
+- [ ] The export is safe against formula injection (tested).
+- [ ] Log text shows no unmasked email address or token (tested).
+- [ ] The existing tests still pass, plus the new ones.
+
+### Not included
+Deleting history, resending, editing a message's status, charts, live tracking dashboards.
+
+## M7. Packaging: an installable Windows app
+
+**Goal.** A per-user Windows installer that contains the app and the Python it needs, and that can be built by a
+documented command. Builds are unsigned and for local testing until decision D-4 is made.
+
+**Builds on** section 7 of the design document. No draft code exists. **Decisions needed first:** D-4 (signing) and
+D-6 (the data folder `%APPDATA%\Polyspan`, with an explicit import that never deletes the originals).
+
+### Deliverables
+1. **Python:** the sidecar and the worker frozen with PyInstaller in one-folder mode, shipped as an extra resource.
+2. **Installer:** electron-builder with NSIS, per user, no administrator rights, no Windows service.
+3. **Hardening:** Electron fuses (no `RunAsNode`, no `NODE_OPTIONS`, ASAR integrity on), navigation and new windows
+   blocked, `shell.openExternal` only for `https:` links the app created.
+4. **Scheduled tasks:** the PowerShell scripts get a parameter for the packaged executable and keep their
+   "plan only unless `-Install`" behaviour.
+5. **Uninstall:** removes the program and the start-with-Windows entry. It does not delete the user's data folder
+   unless the user chooses to.
+6. **Documentation:** the exact build steps and a first-run checklist for a clean Windows machine.
+7. **Brand:** the application icon comes from the approved Polyspan logo, with no new logo variants.
+
+### Data and safety
+- The installer contains no secrets, no `.env`, no credentials and no database.
+- The packaged app never runs with elevated rights and never writes outside its own folder and the data folder.
+- A build is not published anywhere by the project's CI unless the maintainer decides to.
+
+### Performance
+Installed size, cold start, and idle memory are measured with the harness from D5b and recorded.
+
+### Tests
+A smoke test on a clean Windows account or virtual machine: install, start hidden, open, run the Status screen, run a
+dry run with a demo home, quit, uninstall. Automated checks for the fuses and for the absence of secrets in the
+installer.
+
+### Done when
+- [ ] An unsigned installer is built by one documented command.
+- [ ] The smoke test passes on a clean machine, without administrator rights.
+- [ ] Installed size and start-up numbers are recorded.
+- [ ] The existing tests still pass, plus the new ones.
+
+### Not included
+Code signing, auto-update, macOS and Linux, store distribution.
+
+## M8. Performance sign-off
+
+**Goal.** Measure the application against the targets in section 11 of the design document, record the results, and
+fix or explicitly accept every miss. The numbers are targets to validate, not claims.
+
+**Builds on** the benchmark harness (D5b) and the soak test (D9).
+
+### Deliverables
+1. The full set of measurements from section 11.7, for the Python side and the Electron side, on a real Windows
+   machine, stored in `docs/design/benchmarks.md` with machine, versions and date.
+2. The 8 to 12 hour soak result.
+3. A short report: each target, the measured value, and pass, fail or accepted by the maintainer.
+4. A follow-up issue for every miss.
+
+### Data and safety
+Dry runs and fakes only. No real email is sent during any measurement.
+
+### Done when
+- [ ] Every target has a recorded measurement.
+- [ ] No claim about speed or memory appears in the README, the website or the release notes before this report
+      exists, and every claim made afterwards cites it.
+- [ ] Every miss has a follow-up issue or a recorded decision by the maintainer.
+
+### Not included
+Optimisations that are not tied to a missed target.
+
+## Open decisions that affect these milestones
+
+| # | Decision | Affects |
+|---|---|---|
+| 1 | Are CSV contacts part of the MVP, or Sheets only? | M4 |
+| 2 | May short local writes (saving a template) be direct calls, or are all writes jobs? | M3, M4 (decided with D5) |
+| 3 | Follow-up steps and legacy migration: roadmap, not MVP (recommended). | after M5 |
+| 4 | D-4 signing and D-6 data folder. | M7 |
+| 5 | D-7 Quit while a job runs; D-8 start with Windows. | M1 (D6b, D7b) |

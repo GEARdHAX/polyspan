@@ -143,7 +143,8 @@ than a pull request. Maintainer notes: [apps/web/README.md](apps/web/README.md).
    experienced) and list prerequisites, acceptance criteria, modules and testing requirements.
 2. Read the **acceptance criteria**: they define "done". If one is unclear, ask before you code.
 3. Comment on the issue (or open one quoting the task) and **wait to be assigned**, so two people do not do the
-   same work.
+   same work. Ask in plain words, for example "I'd like to work on this". Commands such as `/assign` or `/claim`
+   are not automatic: nothing in this repository reads them, and a maintainer assigns tasks by hand.
 4. For experienced-level tasks, post a short plan first.
 5. **One task at a time.** Finish your current task (merged or released) before you take another. Opening many pull
    requests is not a competition; a few finished ones are worth more.
