@@ -89,6 +89,8 @@ class OutreachService:
         self.store, self.writer, self.track = store, writer, track
         self.revalidate = revalidate   # re-read the live row + tracking DB right before every send
         self._email_col = None
+        self.send_cancelled = None
+        self.on_send_reserved = None
         self.send_limit = None   # optional cap on Gmail send attempts per process_all() run
         self._attempted = 0
         self._tpl = {}
@@ -119,6 +121,8 @@ class OutreachService:
         results = []
         try:
             for tab in self.cfg['tabs']:
+                if self.send_cancelled is not None and self.send_cancelled():
+                    break
                 if self.only and tab != self.only[0]:
                     continue
                 if self.resend and tab != self.resend[0]:
@@ -194,6 +198,8 @@ class OutreachService:
         out = []
         self._email_col = email_col
         for offset, row in enumerate(values[hrow:], start=hrow + 1):  # offset == sheet row number
+            if self.send_cancelled is not None and self.send_cancelled():
+                break
             cell = lambda c: row[c].strip() if c < len(row) and isinstance(row[c], str) else (
                 str(row[c]).strip() if c < len(row) else '')
             res = {'tab': tab, 'row': offset}
@@ -297,12 +303,17 @@ class OutreachService:
             res.update(status=verdict)
             logger.warning(f"[{tab}] row {offset}: not sending after final check ({verdict})")
             return
+        if self.send_cancelled is not None and self.send_cancelled():
+            res.update(status='CANCELLED', detail='stopped by the user before this email')
+            return
         message = None
         if self.store:
+            reservation_options = ({'on_reserve': self.on_send_reserved}
+                                   if self.on_send_reserved is not None else {})
             state, message = self.store.reserve_send(
                 key, tab, offset, to,
                 f"{tab} resend{self.resend[1]}" if self.resend else (tcfg.get('campaign') or tab),
-                subject, self._tracking_on())
+                subject, self._tracking_on(), **reservation_options)
             if state == 'sent':
                 res['status'] = ('SKIP_ALREADY_RESENT' if self.resend else
                                  self._write_status(tab, status_col, offset, to, res, reconcile=True))

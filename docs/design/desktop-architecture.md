@@ -125,6 +125,31 @@ closed), `TIMEOUT`, `INTERNAL`.
 - Each query has a time limit (default 10 s). A job has none, but it must report progress at least every 30 s or the
   UI shows "not responding" with a stop button.
 
+The Python sidecar currently uses D2's `protocol_version` and `request_id`
+envelope. It accepts the following `params` for job methods:
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `jobs.start` | `kind`, optional nested `params` for the operation | `job_id` |
+| `jobs.get` | `job_id` | Job snapshot with result, if available |
+| `jobs.list` | Optional `limit` (default 50, maximum 100) and `cursor` | `jobs` and `next_cursor` |
+| `jobs.cancel` | `job_id` | Updated job snapshot |
+
+Supported kinds are `auth.sign_in`, `sheets.inspect` (`url`, optional
+`worksheet` and `template_id`), and `campaign.plan`, `campaign.refresh`,
+and `campaign.send` (`campaign_id`). Sending also requires
+`plan_job_id` and `confirm_count`. Database preparation still happens
+before the job API can be used.
+
+Events carry `protocol_version`, `event`, `job_id`, `seq`, `data`,
+and `heartbeat`. The sidecar emits a heartbeat for an unchanged active
+job without writing a new row version. A heartbeat reports that the job is
+still active. It does not establish that a Google request is responding.
+Queued jobs can be cancelled immediately. Once a send reservation is made,
+the worker completes that attempt before checking cancellation again. An
+interrupted worker's unresolved reservation becomes uncertain when the
+sidecar reconciles the job, and stays blocked from automatic retries.
+
 ### 4.5 Sending: two steps, decided in Python
 
 1. `campaigns.plan` (a job) returns what a send would do now (recipients, skips, attention items) and a

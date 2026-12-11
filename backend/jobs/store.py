@@ -61,25 +61,61 @@ def set_running(conn: sqlite3.Connection, job_id: int, pid: int) -> bool:
 
 
 def set_progress(conn: sqlite3.Connection, job_id: int, progress: dict) -> None:
-    conn.execute('UPDATE jobs SET progress=?, updated_at=? WHERE id=?', (dumps(progress), now_iso(), job_id))
+    encoded = dumps(progress)
+    conn.execute("UPDATE jobs SET progress=?, updated_at=? WHERE id=? AND status='running' AND progress!=?",
+                 (encoded, now_iso(), job_id, encoded))
 
 
 def finish(conn: sqlite3.Connection, job_id: int, status: str, *, result: Any = None, code: Optional[str] = None,
            message: Optional[str] = None) -> None:
-    stamp = now_iso()
+    conn.execute('BEGIN IMMEDIATE')
+    try:
+        row = get(conn, job_id)
+        if row['status'] in ACTIVE:
+            mark_pending_reservation(conn, job_id)
+            stamp = now_iso()
+            conn.execute(
+                'UPDATE jobs SET status=?, result=?, error_code=?, error_message=?, finished_at=?, updated_at=? '
+                'WHERE id=?',
+                (status, dumps(result) if result is not None else None, code, message, stamp, stamp, job_id))
+        conn.execute('COMMIT')
+    except BaseException:
+        conn.execute('ROLLBACK')
+        raise
+
+
+def mark_pending_reservation(conn: sqlite3.Connection, job_id: int) -> None:
+    """The caller holds the job's liveness lock (or is its worker) and a write transaction."""
     conn.execute(
-        "UPDATE jobs SET status=?, result=?, error_code=?, error_message=?, finished_at=?, updated_at=? "
-        "WHERE id=? AND status IN ('queued','running')",
-        (status, dumps(result) if result is not None else None, code, message, stamp, stamp, job_id))
+        "UPDATE messages SET state='uncertain' WHERE state='sending' AND id="
+        "(SELECT json_extract(params, '$._reservation_id') FROM jobs WHERE id=?)", (job_id,))
+
+
+def track_reservation(conn: sqlite3.Connection, job_id: int, message_id: int) -> None:
+    # In the same transaction as the reservation, before the Gmail call.
+    mark_pending_reservation(conn, job_id)
+    conn.execute("UPDATE jobs SET params=json_set(params, '$._reservation_id', ?) WHERE id=?", (message_id, job_id))
+
+
+def interrupt(conn: sqlite3.Connection, job_id: int) -> None:
+    finish(conn, job_id, 'interrupted', code='INTERRUPTED',
+           message='The worker stopped unexpectedly. Any unresolved send needs manual review.')
 
 
 def request_cancel(conn: sqlite3.Connection, job_id: int) -> None:
-    conn.execute('UPDATE jobs SET cancel_requested=1, updated_at=? WHERE id=?', (now_iso(), job_id))
+    stamp = now_iso()
+    conn.execute(
+        "UPDATE jobs SET cancel_requested=1, updated_at=?, "
+        "status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END, "
+        "finished_at=CASE WHEN status='queued' THEN ? ELSE finished_at END "
+        "WHERE id=? AND status IN ('queued','running') AND cancel_requested=0", (stamp, stamp, job_id))
 
 
 def active(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(f'SELECT * FROM jobs WHERE status IN {ACTIVE!r} ORDER BY id').fetchall()
 
 
-def recent(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
-    return conn.execute('SELECT * FROM jobs ORDER BY id DESC LIMIT ?', (limit,)).fetchall()
+def recent(conn: sqlite3.Connection, limit: int, cursor: int | None = None) -> list[sqlite3.Row]:
+    if cursor is None:
+        return conn.execute('SELECT * FROM jobs ORDER BY id DESC LIMIT ?', (limit,)).fetchall()
+    return conn.execute('SELECT * FROM jobs WHERE id<? ORDER BY id DESC LIMIT ?', (cursor, limit)).fetchall()

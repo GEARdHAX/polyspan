@@ -25,18 +25,18 @@ def run(job_id: int) -> int:
     from backend.application import runner, setup
     from backend.application.context import AppContext
     from backend.application.db import open_db
-    from backend.application.errors import AppError
+    from backend.application.errors import AppError, Busy
     from backend.jobs import store
-    from backend.infrastructure.database.connection import connect
-    from services.refresh import sanitize
     from services.run_lock import RunLock
 
     ctx = AppContext.load()
     lock = RunLock(store.job_lock_path(ctx.home, job_id))
     if not lock.acquire(0):
         return 3   # another worker already owns this job
-    conn = open_db(ctx.db_path, write=True)
+    run_lock = RunLock(ctx.lock_path, timeout=5)
+    conn = None
     try:
+        conn = open_db(ctx.db_path, write=True)
         job = store.get(conn, job_id)
         if not store.set_running(conn, job_id, os.getpid()):
             return 4   # not queued (cancelled before it started, or already handled)
@@ -45,14 +45,16 @@ def run(job_id: int) -> int:
         def progress(data: dict) -> None:
             store.set_progress(conn, job_id, data)
 
-        def cancelled() -> bool:   # may be called from another thread: use its own connection
-            c = connect(ctx.db_path, read_only=True)
-            try:
-                return bool(c.execute('SELECT cancel_requested FROM jobs WHERE id=?', (job_id,)).fetchone()[0])
-            finally:
-                c.close()
+        def cancelled() -> bool:
+            return bool(store.get(conn, job_id)['cancel_requested'])
 
         try:
+            if not run_lock.acquire():
+                raise Busy('Another Polyspan operation holds the run lock. Try again when it finishes.')
+            ctx = AppContext.load()  # settings may have changed while waiting for the run lock
+            if cancelled():
+                store.finish(conn, job_id, 'cancelled')
+                return 0
             kind = job['kind']
             if kind == 'auth.sign_in':
                 result = setup.sign_in(ctx)
@@ -61,6 +63,8 @@ def run(job_id: int) -> int:
                                              params.get('template_id'))
             elif kind == 'campaign.plan':
                 result = runner.plan_campaign(ctx, conn, job['campaign_id'], progress)
+            elif kind == 'campaign.refresh':
+                result = runner.refresh_campaign(ctx, conn, job['campaign_id'], progress)
             elif kind == 'campaign.send':
                 result = runner.send_campaign(ctx, conn, job['campaign_id'], params['plan_job_id'],
                                               params['confirm_count'], job_id, progress, cancelled)
@@ -69,16 +73,18 @@ def run(job_id: int) -> int:
         except AppError as exc:
             store.finish(conn, job_id, 'failed', code=exc.code, message=exc.message, result=exc.data or None)
             return 1
-        except BaseException as exc:   # noqa: BLE001 - a job must always end with a recorded state
+        except BaseException:   # noqa: BLE001 - a job must always end with a recorded state
             traceback.print_exc()
             store.finish(conn, job_id, 'failed', code='INTERNAL',
-                         message=f'{type(exc).__name__}: {sanitize(exc, limit=300)}')
+                         message='The job could not be completed.')
             return 1
         store.finish(conn, job_id, 'cancelled' if isinstance(result, dict) and result.get('cancelled') else 'succeeded',
                      result=result)
         return 0
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
+        run_lock.release()
         lock.release()
 
 

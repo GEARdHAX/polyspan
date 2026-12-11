@@ -116,7 +116,7 @@ class FakeStdin:
 
 sys.stdin = FakeStdin()
 
-def noisy_handler(request):
+def noisy_handler(request, jobs=None):
     print("legacy diagnostic")
     return {"pong": True}
 

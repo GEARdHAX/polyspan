@@ -11,7 +11,7 @@ Send
     gate: after the refresh, under the lock, the plan is computed again and must produce the SAME token the user
     confirmed. Otherwise nothing is sent. The send limit is the number of emails the user confirmed.
 
-Neither function decides whether a recipient may be emailed: `OutreachService` does, unchanged (reservation before
+Neither function decides whether a recipient may be emailed: `OutreachService` does (reservation before
 the Gmail call, `uncertain` never retried, duplicate keys `<tab>|<email>`, suppression, last-moment re-check).
 """
 
@@ -20,7 +20,6 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-import threading
 import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -29,13 +28,12 @@ from typing import Any, Callable, Optional
 from backend.application import campaigns as campaign_repo
 from backend.application.context import AppContext
 from backend.application.db import loads, now_iso
-from backend.application.errors import Busy, Conflict, RefreshFailed, SendingLocked, ValidationFailed
+from backend.application.errors import Conflict, RefreshFailed, SendingLocked, ValidationFailed
 from backend.application.history import record_send_results
 
 PLAN_TTL = timedelta(minutes=10)
 MAX_ROWS_IN_RESULT = 500
 MAX_BODIES_IN_RESULT = 50
-LOCK_WAIT_SECONDS = 5
 
 ProgressFn = Callable[[dict], None]
 CancelledFn = Callable[[], bool]
@@ -221,7 +219,6 @@ def send_campaign(ctx: AppContext, conn: sqlite3.Connection, campaign_id: int, p
                   job_id: Optional[int], progress: ProgressFn, cancelled: CancelledFn) -> dict[str, Any]:
     from backend.integrations.google import clients
     from services.refresh import get_refresh_logger, refresh, sanitize
-    from services.run_lock import RunLock
     from services.tracking_health import check_tracking_endpoint, guard_before_send
 
     # 1. the safety locks, read fresh from the env file: the desktop app never changes them
@@ -240,83 +237,81 @@ def send_campaign(ctx: AppContext, conn: sqlite3.Connection, campaign_id: int, p
     store = _store(ctx, settings)
     log = get_refresh_logger(ctx.path('logs/refresh.log'))
 
-    # 3. one Polyspan job at a time (shared with the scheduled refresh and the command line)
-    lock = RunLock(ctx.lock_path)
-    if not lock.acquire(LOCK_WAIT_SECONDS):
-        log.error('stage=pre-send status=BLOCKED reason=lock_busy source=desktop')
-        raise Busy('Another Polyspan job is running (perhaps the scheduled refresh). Nothing was sent; '
-                   'try again in a minute.')
-    cancel_seen = threading.Event()
-    stop_watch = threading.Event()
+    # The job worker holds the shared RunLock through this operation.
+    # Refresh before sending, and fail closed.
+    progress({'stage': 'checking Gmail for replies and bounces'})
+    started = time.monotonic()
     try:
-        # 4. refresh-before-send: fails closed
-        progress({'stage': 'checking Gmail for replies and bounces'})
-        started = time.monotonic()
-        try:
-            ok, detail = guard_before_send(settings, check_tracking_endpoint)
-            if not ok:
-                log.warning(f'stage=pre-send tracking_address=UNREACHABLE detail={detail}')
-            refresh(store, gmail, campaign_repo_writer(ec, sheets), settings)
-        except Exception as exc:   # RefreshError or anything else: do not send
-            log.error(f'stage=pre-send status=FAILED_CLOSED error={type(exc).__name__}: {sanitize(exc)} '
-                      'source=desktop')
-            raise RefreshFailed(f'The check for new replies and bounces did not complete ({type(exc).__name__}). '
-                                'Nothing was sent.') from exc
-        log.info(f'stage=pre-send status=OK duration_s={time.monotonic() - started:.1f} source=desktop')
-        if cancelled():
-            return {'cancelled': True, 'sent': 0, 'counts': {}, 'rows': [], 'note': 'Stopped before sending.'}
+        ok, detail = guard_before_send(settings, check_tracking_endpoint)
+        if not ok:
+            log.warning(f'stage=pre-send tracking_address=UNREACHABLE detail={detail}')
+        refresh(store, gmail, campaign_repo_writer(ec, sheets), settings)
+    except Exception as exc:   # RefreshError or anything else: do not send
+        log.error(f'stage=pre-send status=FAILED_CLOSED error={type(exc).__name__}: {sanitize(exc)} '
+                  'source=desktop')
+        raise RefreshFailed(f'The check for new replies and bounces did not complete ({type(exc).__name__}). '
+                            'Nothing was sent.') from exc
+    log.info(f'stage=pre-send status=OK duration_s={time.monotonic() - started:.1f} source=desktop')
+    if cancelled():
+        return {'cancelled': True, 'sent': 0, 'counts': {}, 'rows': [], 'note': 'Stopped before sending.'}
 
-        # 5. the plan must be exactly what the user confirmed
-        progress({'stage': 'checking the plan again'})
-        check = _outreach(ctx, ec, send=False, gmail=gmail, sheets=ReadOnlySheets(sheets), store=store,
-                          settings=settings)
-        if plan_token(ec['version'], check.process_all()) != plan['token']:
-            raise Conflict('The sheet or the sending history changed since the dry run (for example a new reply, '
-                           'a bounce or an edited row). Nothing was sent. Run a new dry run.')
+    # The plan must be exactly what the user confirmed.
+    progress({'stage': 'checking the plan again'})
+    check = _outreach(ctx, ec, send=False, gmail=gmail, sheets=ReadOnlySheets(sheets), store=store,
+                      settings=settings)
+    if plan_token(ec['version'], check.process_all()) != plan['token']:
+        raise Conflict('The sheet or the sending history changed since the dry run (for example a new reply, '
+                       'a bounce or an edited row). Nothing was sent. Run a new dry run.')
 
-        # 6. send through the unchanged engine, at most the confirmed number of emails
-        attempted = {'n': 0}
+    # Send at most the confirmed number of emails.
+    attempted = {'n': 0}
 
-        def on_attempt():
-            attempted['n'] += 1
-            progress({'stage': 'sending', 'attempted': attempted['n'], 'total': confirm_count})
+    def on_attempt():
+        attempted['n'] += 1
+        progress({'stage': 'sending', 'attempted': attempted['n'], 'total': confirm_count})
 
-        outreach = _outreach(ctx, ec, send=True, gmail=ProgressGmail(gmail, on_attempt), sheets=sheets, store=store,
-                             settings=settings)
-        outreach.send_limit = confirm_count
+    outreach = _outreach(ctx, ec, send=True, gmail=ProgressGmail(gmail, on_attempt), sheets=sheets, store=store,
+                         settings=settings)
+    outreach.send_limit = confirm_count
 
-        def watch():
-            while not stop_watch.wait(0.3):
-                if cancelled():
-                    cancel_seen.set()
-                    outreach.send_limit = min(outreach.send_limit, outreach._attempted)   # stop at the next row
-                    return
+    cancel_seen = False
 
-        watcher = threading.Thread(target=watch, daemon=True)
-        watcher.start()
-        progress({'stage': 'sending', 'attempted': 0, 'total': confirm_count})
-        results = outreach.process_all()
-    finally:
-        stop_watch.set()
-        lock.release()
+    def stopped():
+        nonlocal cancel_seen
+        cancel_seen = cancel_seen or cancelled()
+        return cancel_seen
 
-    if cancel_seen.is_set():
-        for r in results:
-            if r.get('status') == 'SKIP_DAILY_LIMIT':
-                r['status'], r['detail'] = 'CANCELLED', 'stopped by the user before this email'
+    outreach.send_cancelled = stopped
+    if job_id is not None:
+        from backend.jobs.store import track_reservation
+        outreach.on_send_reserved = lambda transaction, message_id: track_reservation(transaction, job_id, message_id)
+    progress({'stage': 'sending', 'attempted': 0, 'total': confirm_count})
+    results = outreach.process_all()
     counts = Counter(r.get('status') for r in results)
     log.info(f"stage=send status=DONE sent={counts.get('SENT', 0)} failed={counts.get('SEND_FAILED', 0)} "
              f'source=desktop')
     record_send_results(conn, campaign_id, job_id, ec['campaign']['worksheet'], results, DECIDED_BEFORE)
     summary = summarize([r for r in results if r.get('status') not in DECIDED_BEFORE])
     return {
-        'cancelled': cancel_seen.is_set(),
+        'cancelled': cancel_seen,
         'sent': counts.get('SENT', 0) + counts.get('SENT_STATUS_UPDATE_FAILED', 0),
         'failed': sum(1 for r in results if r.get('status') == 'SEND_FAILED' and not r.get('uncertain')),
         'uncertain': sum(1 for r in results if r.get('status') == 'SEND_FAILED' and r.get('uncertain')),
         'finished_at': now_iso(), 'demo': ctx.demo,
         **{k: summary[k] for k in ('counts', 'rows', 'rows_truncated')},
     }
+
+
+def refresh_campaign(ctx: AppContext, conn: sqlite3.Connection, campaign_id: int, progress: ProgressFn) -> dict:
+    from backend.integrations.google import clients
+    from services.refresh import refresh
+
+    ec = campaign_repo.engine_config(conn, campaign_id)
+    progress({'stage': 'connecting'})
+    gmail, sheets = clients(ctx, interactive=False)
+    settings = ctx.tracking()
+    progress({'stage': 'checking Gmail for replies and bounces'})
+    return refresh(_store(ctx, settings), gmail, campaign_repo_writer(ec, sheets), settings)
 
 
 def campaign_repo_writer(ec: dict, sheets):
