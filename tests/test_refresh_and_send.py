@@ -585,7 +585,7 @@ class TaskSchedulerSetupTests(unittest.TestCase):
         self.assertNotRegex(self.text, r'(?i)-Password|client_secret|refresh_token|\.env|token\.json')
         self.assertIn('no stored password', self.text)
 
-    @unittest.skipUnless(shutil.which('powershell'), 'PowerShell not available')
+    @unittest.skipUnless(sys.platform == 'win32' and shutil.which('powershell'), 'Windows PowerShell required')
     def test_plan_mode_runs_and_registers_nothing(self):
         r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', self.SCRIPT,
                             '-TaskName', 'Polyspan-Refresh-UnitTest'], capture_output=True, text=True, timeout=120)
