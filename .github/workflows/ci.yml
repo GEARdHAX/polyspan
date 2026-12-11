@@ -1,0 +1,167 @@
+# Runs Ruff on changed Python files and pytest on Ubuntu and Windows.
+# Uses no secrets and has read-only access.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Run Ruff on changed Python files
+        shell: python
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          from collections import Counter, defaultdict
+          import json
+          import os
+          import subprocess
+          import sys
+
+          def norm(path):
+              return os.path.relpath(path).replace('\\', '/')
+
+          event = os.environ.get('EVENT_NAME', '')
+          if event == 'pull_request':
+              base_ref = os.environ.get('BASE_REF', '')
+              if not base_ref:
+                  print('No pull_request base_ref available; skipping Ruff.')
+                  sys.exit(0)
+              mb = subprocess.run(
+                  ['git', 'merge-base', f'origin/{base_ref}', 'HEAD'],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              if mb.returncode != 0 or not mb.stdout.strip():
+                  print(f'Could not determine merge-base with origin/{base_ref}; skipping Ruff.')
+                  sys.exit(0)
+              base_sha = mb.stdout.strip()
+          elif event == 'push':
+              before = os.environ.get('BEFORE_SHA', '')
+              if not before or before == '0' * 40:
+                  print('No previous commit SHA available on push; skipping Ruff.')
+                  sys.exit(0)
+              check = subprocess.run(['git', 'cat-file', '-e', f'{before}^{{commit}}'])
+              if check.returncode != 0:
+                  print('Previous commit not available for diff; skipping Ruff.')
+                  sys.exit(0)
+              base_sha = before
+          else:
+              print(f'Unsupported event {event!r} for changed-file diff; skipping Ruff.')
+              sys.exit(0)
+
+          res = subprocess.run(
+              ['git', 'diff', '--name-only', '--diff-filter=ACMR', base_sha, 'HEAD'],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          if res.returncode != 0:
+              print(f'Could not compute changed files ({res.stderr.strip()}); skipping Ruff.')
+              sys.exit(0)
+
+          py_files = [
+              line.strip().replace('\\', '/')
+              for line in res.stdout.splitlines()
+              if line.strip().endswith('.py') and os.path.isfile(line.strip())
+          ]
+          if not py_files:
+              print('No changed Python files; skipping Ruff.')
+              sys.exit(0)
+
+          print('Checking Python files with Ruff:', ', '.join(py_files))
+          head_res = subprocess.run(
+              [sys.executable, '-m', 'ruff', 'check', '--output-format', 'json', *py_files],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          if head_res.returncode not in (0, 1):
+              print(head_res.stderr, file=sys.stderr)
+              sys.exit(head_res.returncode)
+
+          head_findings = json.loads(head_res.stdout or '[]')
+          if not head_findings:
+              print('Ruff: 0 findings on changed Python files.')
+              sys.exit(0)
+
+          head_counts = Counter()
+          by_key = defaultdict(list)
+          for f in head_findings:
+              key = (norm(f['filename']), f['code'], f['message'])
+              head_counts[key] += 1
+              by_key[key].append(f)
+
+          base_counts = Counter()
+          for rel in sorted({k[0] for k in head_counts}):
+              blob = subprocess.run(
+                  ['git', 'show', f'{base_sha}:{rel}'],
+                  capture_output=True,
+                  check=False,
+              )
+              if blob.returncode != 0:
+                  continue  # New file (not on base): 0 base findings
+              base_res = subprocess.run(
+                  [sys.executable, '-m', 'ruff', 'check', '--stdin-filename', rel, '--output-format', 'json', '-'],
+                  input=blob.stdout,
+                  capture_output=True,
+                  check=False,
+              )
+              if base_res.returncode not in (0, 1):
+                  print(base_res.stderr.decode(errors='replace'), file=sys.stderr)
+                  sys.exit(base_res.returncode)
+              for f in json.loads(base_res.stdout.decode() or '[]'):
+                  base_counts[(norm(f['filename']), f['code'], f['message'])] += 1
+
+          new_counts = head_counts - base_counts
+          if not new_counts:
+              print(f'Ruff: {len(head_findings)} pre-existing finding(s) on base; 0 new findings introduced.')
+              sys.exit(0)
+
+          print('New Ruff findings introduced:')
+          for key, count in sorted(new_counts.items()):
+              for f in by_key[key][-count:]:
+                  loc = f['location']
+                  print(f"  {key[0]}:{loc['row']}:{loc['column']}: {f['code']} {f['message']}")
+          sys.exit(1)
+
+      - name: Run pytest
+        run: python -m pytest
