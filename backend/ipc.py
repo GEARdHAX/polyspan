@@ -3,19 +3,13 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 from threading import Event, Lock, Thread
 
-PROTOCOL_VERSION = 1
+from backend.ipc_contracts import METHODS, PROTOCOL_VERSION, public_error, schema, valid
 MAX_LINE_BYTES = 1024 * 1024
-
-
-class IPCError(Exception):
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
-        self.message = message
 
 
 def _response(request_id, *, result=None, error=None):
@@ -32,23 +26,15 @@ def _response(request_id, *, result=None, error=None):
 
 
 def _handle_request(request, jobs=None):
-    if not isinstance(request, dict):
-        raise IPCError("invalid_request", "Request must be a JSON object.")
-
-    if "method" not in request:
-        raise IPCError("missing_method", "Request method is required.")
-
     method = request["method"]
-
-    if not isinstance(method, str) or not method:
-        raise IPCError("invalid_request", "Method must be a non-empty string.")
 
     if method == "hello":
         from backend.infrastructure.database.migrations import load_migrations
 
         migrations = load_migrations()
         return {
-            "application_version": os.environ.get("POLYSPAN_VERSION", "unknown"),
+            "protocol_version": PROTOCOL_VERSION,
+            "application_version": os.environ.get("POLYSPAN_VERSION") or "unknown",
             "schema_version": max((m.version for m in migrations), default=0),
         }
 
@@ -65,52 +51,53 @@ def _handle_request(request, jobs=None):
             "database_path": db_path,
         }
 
-    if jobs is not None and method in ("jobs.start", "jobs.list", "jobs.get", "jobs.cancel"):
-        from backend.application.errors import AppError
-
-        try:
-            return jobs.request(method, request.get("params", {}))
-        except AppError as exc:
-            raise IPCError(exc.code, exc.message) from exc
-
-    raise IPCError("unknown_method", f"Unknown method: {method}")
+    return jobs.request(method, request["params"])
 
 
-def _process_line(raw_line, jobs=None):
-    request_id = None
+def _parse_float(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("Number is not finite")
+    return int(value) if value.is_integer() and abs(value) <= 2**53 - 1 else value
 
-    try:
-        line = raw_line.decode("utf-8")
-    except UnicodeDecodeError:
-        return _response(
-            None,
-            error={"code": "invalid_encoding", "message": "Request must use UTF-8 encoding."},
-        )
+
+def _reject_constant(_text):
+    raise ValueError("Non-JSON constant")
+
+
+def _process_line(raw_line, jobs, *, ready):
+    from backend.application.errors import AppError
 
     try:
-        request = json.loads(line)
-    except json.JSONDecodeError:
-        return _response(
-            None,
-            error={"code": "invalid_json", "message": "Request contains invalid JSON."},
-        )
+        request = json.loads(raw_line.decode("utf-8"), parse_float=_parse_float, parse_constant=_reject_constant)
+    except (ValueError, RecursionError):
+        return _response(None, error=public_error("INVALID_REQUEST"))
 
-    if isinstance(request, dict):
-        request_id = request.get("request_id")
+    request_id = request.get("request_id") if isinstance(request, dict) else None
+    if not isinstance(request_id, str) or not 1 <= len(request_id) <= 128:
+        request_id = None
+
+    if not valid(request, schema("protocol", "request")):
+        return _response(request_id, error=public_error("INVALID_REQUEST"))
+    method = request["method"]
+    if method not in METHODS:
+        return _response(request_id, error=public_error("UNKNOWN_METHOD"))
+    if not ready and method != "hello":
+        return _response(request_id, error=public_error("INVALID_REQUEST"))
+    if not valid(request["params"], schema(method, "params")):
+        return _response(request_id, error=public_error("VALIDATION_FAILED"))
 
     try:
         result = _handle_request(request, jobs)
+        if not valid(result, schema(method, "result")):
+            return _response(request_id, error=public_error("INTERNAL"))
         return _response(request_id, result=result)
-    except IPCError as exc:
-        return _response(
-            request_id,
-            error={"code": exc.code, "message": exc.message},
-        )
+    except AppError as exc:
+        return _response(request_id, error=public_error(exc.code))
+    except TimeoutError:
+        return _response(request_id, error=public_error("TIMEOUT"))
     except Exception:
-        return _response(
-            request_id,
-            error={"code": "internal_error", "message": "Request could not be processed."},
-        )
+        return _response(request_id, error=public_error("INTERNAL"))
 
 
 def _claim_protocol_stdout():
@@ -127,10 +114,11 @@ def _claim_protocol_stdout():
 
 
 def main():
+    protocol_stdout = _claim_protocol_stdout()
     from backend.jobs.manager import JobManager
 
-    protocol_stdout = _claim_protocol_stdout()
     jobs = JobManager()
+    ready = False
     stop = Event()
     output_lock = Lock()
     dispatch_lock = Lock()
@@ -139,15 +127,36 @@ def main():
         with output_lock:
             if stop.is_set():
                 return
-            protocol_stdout.write(json.dumps(message, separators=(",", ":")) + "\n")
+            try:
+                line = json.dumps(message, separators=(",", ":"), allow_nan=False)
+            except (ValueError, TypeError, RecursionError):
+                line = ""
+            if not line or len(line.encode("utf-8")) > MAX_LINE_BYTES:
+                if "event" in message:
+                    # Retain terminal status and direct clients to jobs.get.
+                    message = {**message, "data": {**message["data"], "result": None}}
+                    line = json.dumps(message, separators=(",", ":"), allow_nan=False)
+                    if len(line.encode("utf-8")) > MAX_LINE_BYTES:
+                        return False
+                else:
+                    failure = _response(message["request_id"], error=public_error("INTERNAL"))
+                    line = json.dumps(failure, separators=(",", ":"))
+                    protocol_stdout.write(line + "\n")
+                    protocol_stdout.flush()
+                    return False
+            protocol_stdout.write(line + "\n")
             protocol_stdout.flush()
+            return True
 
     def watch_jobs():
         while not stop.wait(0.5):
             try:
                 with dispatch_lock:
-                    for event in jobs.events():
-                        write({"protocol_version": PROTOCOL_VERSION, **event})
+                    if ready:
+                        for event in jobs.events():
+                            message = {"protocol_version": PROTOCOL_VERSION, **event}
+                            if valid(message, schema("job-events", "event")):
+                                write(message)
             except BrokenPipeError:
                 return
             except Exception:
@@ -156,43 +165,18 @@ def main():
     watcher = Thread(target=watch_jobs, daemon=True)
     watcher.start()
     try:
-        while True:
-            raw_line = sys.stdin.buffer.readline(MAX_LINE_BYTES + 1)
-
-            if not raw_line:
-                break
-
-            if len(raw_line) > MAX_LINE_BYTES:
-                response = _response(
-                    None,
-                    error={
-                        "code": "line_too_long",
-                        "message": "Request exceeds the 1 MiB limit.",
-                    },
-                )
-                write(response)
-
-                # Discard the remainder of this oversized line.
+        while raw_line := sys.stdin.buffer.readline(MAX_LINE_BYTES + 3):
+            # Count payload bytes. A LF or CRLF terminator is outside the limit.
+            payload = raw_line.removesuffix(b"\n").removesuffix(b"\r") if raw_line.endswith(b"\n") else raw_line
+            if len(payload) > MAX_LINE_BYTES:
+                write(_response(None, error=public_error("INVALID_REQUEST")))
                 while raw_line and not raw_line.endswith(b"\n"):
-                    raw_line = sys.stdin.buffer.readline(MAX_LINE_BYTES + 1)
+                    raw_line = sys.stdin.buffer.readline(MAX_LINE_BYTES + 3)
                 continue
-
-            if raw_line.endswith(b"\n"):
-                raw_line = raw_line[:-1]
-            if raw_line.endswith(b"\r"):
-                raw_line = raw_line[:-1]
-
-            if not raw_line:
-                response = _response(
-                    None,
-                    error={"code": "empty_request", "message": "Request line is empty."},
-                )
-            else:
-                with dispatch_lock:
-                    write(_process_line(raw_line, jobs))
-                continue
-
-            write(response)
+            with dispatch_lock:
+                response = _process_line(payload, jobs, ready=ready)
+                if write(response) and response["ok"] and "protocol_version" in response["result"]:
+                    ready = True
     finally:
         stop.set()
         with output_lock:

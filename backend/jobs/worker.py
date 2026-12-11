@@ -67,7 +67,8 @@ def run(job_id: int) -> int:
                 result = runner.refresh_campaign(ctx, conn, job['campaign_id'], progress)
             elif kind == 'campaign.send':
                 result = runner.send_campaign(ctx, conn, job['campaign_id'], params['plan_job_id'],
-                                              params['confirm_count'], job_id, progress, cancelled)
+                                              params['confirm_count'], job_id, progress, cancelled,
+                                              confirmed_plan_token=params.get('plan_token'))
             else:
                 raise AppError(f'unknown job kind {kind!r}')
         except AppError as exc:

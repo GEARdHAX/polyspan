@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 from backend.application.db import dumps, loads, now_iso
 from backend.application.errors import Busy, NotFound
+from backend.ipc_contracts import public_error
 from backend.jobs import ACTIVE
 
 
@@ -19,11 +20,11 @@ def public(row: sqlite3.Row, *, with_result: bool = True) -> dict[str, Any]:
     out = {
         'id': row['id'], 'kind': row['kind'], 'status': row['status'], 'campaign_id': row['campaign_id'],
         'progress': loads(row['progress'], {}), 'cancel_requested': bool(row['cancel_requested']),
-        'error': {'code': row['error_code'], 'message': row['error_message']} if row['error_code'] else None,
+        'error': public_error(row['error_code']) if row['error_code'] else None,
         'created_at': row['created_at'], 'started_at': row['started_at'], 'finished_at': row['finished_at'],
     }
     if with_result:
-        out['result'] = loads(row['result'], None)
+        out['result'] = None if out['error'] else loads(row['result'], None)
     return out
 
 

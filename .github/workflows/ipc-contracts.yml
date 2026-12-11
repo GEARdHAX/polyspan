@@ -1,0 +1,39 @@
+name: IPC contracts
+
+on:
+  pull_request:
+    branches: [desktop-app]
+    paths:
+      - 'contracts/**'
+      - 'backend/**'
+      - 'tests/test_*ipc*.py'
+      - 'tests/test_backend_jobs.py'
+      - 'scripts/generate-ipc-types.py'
+      - 'requirements*.txt'
+      - '.github/workflows/ipc-contracts.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Check generated artifacts
+        run: python3 scripts/generate-ipc-types.py --check
+      - name: Test and type-check TypeScript contracts
+        run: |
+          node --test contracts/contracts.test.ts
+          npm exec --yes --package typescript@5.9.3 -- tsc --noEmit --strict --target es2022 --module nodenext --allowImportingTsExtensions contracts/ipc.generated.ts contracts/validate.ts
+      - name: Test Python contracts
+        run: |
+          python3 -m venv .contract-venv
+          .contract-venv/bin/python -m pip install -r requirements-dev.txt
+          .contract-venv/bin/python -m pytest tests/test_ipc_contracts.py tests/test_backend_ipc.py tests/test_backend_jobs.py
