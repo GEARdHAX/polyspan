@@ -9,6 +9,9 @@ import sys
 from threading import Event, Lock, Thread
 
 from backend.ipc_contracts import METHODS, PROTOCOL_VERSION, public_error, schema, valid
+
+# Keep file-derived settings out of the process overrides on subsequent refreshes.
+_PROCESS_ENV = dict(os.environ)
 MAX_LINE_BYTES = 1024 * 1024
 
 
@@ -51,6 +54,13 @@ def _handle_request(request, jobs=None):
             "database_path": db_path,
         }
 
+    if method in ("app.status", "templates.list"):
+        from backend.application import desktop
+        from backend.application.context import AppContext
+
+        ctx = AppContext.load(_PROCESS_ENV)
+        return desktop.status(ctx) if method == "app.status" else desktop.templates(ctx, request["params"])
+
     return jobs.request(method, request["params"])
 
 
@@ -80,6 +90,8 @@ def _process_line(raw_line, jobs, *, ready):
     if not valid(request, schema("protocol", "request")):
         return _response(request_id, error=public_error("INVALID_REQUEST"))
     method = request["method"]
+    if jobs is None and method not in ("hello", "app.status", "templates.list"):
+        return _response(request_id, error=public_error("UNKNOWN_METHOD"))
     if method not in METHODS:
         return _response(request_id, error=public_error("UNKNOWN_METHOD"))
     if not ready and method != "hello":
@@ -113,11 +125,13 @@ def _claim_protocol_stdout():
     return protocol_stdout
 
 
-def main():
+def main(*, read_only=False):
     protocol_stdout = _claim_protocol_stdout()
-    from backend.jobs.manager import JobManager
+    jobs = None
+    if not read_only:
+        from backend.jobs.manager import JobManager
 
-    jobs = JobManager()
+        jobs = JobManager()
     ready = False
     stop = Event()
     output_lock = Lock()
@@ -162,8 +176,8 @@ def main():
             except Exception:
                 print("Job progress could not be read.", file=sys.stderr)
 
-    watcher = Thread(target=watch_jobs, daemon=True)
-    watcher.start()
+    if jobs is not None:
+        Thread(target=watch_jobs, daemon=True).start()
     try:
         while raw_line := sys.stdin.buffer.readline(MAX_LINE_BYTES + 3):
             # Count payload bytes. A LF or CRLF terminator is outside the limit.
@@ -184,5 +198,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] not in ([], ["--read-only"]):
+        raise SystemExit("Usage: python -m backend.ipc [--read-only]")
+    main(read_only=bool(sys.argv[1:]))
 

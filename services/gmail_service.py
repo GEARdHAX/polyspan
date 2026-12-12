@@ -10,13 +10,10 @@ from email.mime.application import MIMEApplication
 from email.header import Header
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
+from services.google_scopes import READ_SCOPE, SCOPES, SCOPES_WITH_READ  # noqa: F401
 from services.logger import get_logger
 
 logger = get_logger(__name__)
-
-SCOPES = ['https://www.googleapis.com/auth/gmail.send', 'https://www.googleapis.com/auth/spreadsheets']
-READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
-SCOPES_WITH_READ = SCOPES + [READ_SCOPE]
 
 class AuthRequired(RuntimeError):
     """A fresh interactive sign-in is needed but this run is not allowed to open a browser."""

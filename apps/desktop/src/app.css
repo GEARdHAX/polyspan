@@ -1,0 +1,32 @@
+* { box-sizing:border-box }
+body { margin:0; background:#f5f7fa; color:#182938; font:15px/1.5 "Segoe UI",sans-serif }
+aside { position:fixed; inset:0 auto 0 0; width:206px; display:flex; flex-direction:column; padding:32px 18px; background:#142a38; color:white }
+strong { font-size:22px; letter-spacing:-.6px }
+.logo { display:inline-block; text-align:center; width:32px; border-radius:10px; background:#74e3ce; color:#142a38; margin-right:6px }
+nav { margin:48px 0 auto }
+button,input { background:white; color:inherit; font:inherit; padding:8px 15px; border:1px solid #c7d2dd; border-radius:8px }
+button { font-weight:600; cursor:pointer }
+button:hover:enabled { background:#e6f5f3; color:#104e49 }
+button:disabled { opacity:.55; cursor:default }
+:focus-visible { outline:3px solid #1389e8; outline-offset:3px }
+nav button { background:none; border:0; display:block; width:100%; text-align:left; margin-bottom:8px }
+nav button[aria-current] { color:#95f4de; background:#254854 }
+small { color:#c9d4e2 }
+main { margin-left:206px; padding:36px 4vw; position:relative }
+h1 { font-size:32px; letter-spacing:-1px; margin:0 0 26px }
+h2 { margin:0 0 18px; font-size:19px }
+section { padding:24px; border:1px solid #dae2e9; background:white; border-radius:14px; margin:18px 0 }
+.row { display:grid; grid-template-columns:30% 1fr auto; align-items:center; gap:12px; padding:15px 0; border-top:1px solid #e6edf3 }
+.good,.attention { border-radius:20px; font-weight:600; font-size:13px; padding:4px 12px; color:#12644f; background:#dff7ee }
+.attention { color:#864708; background:#fff1d9 }
+.refresh { position:absolute; right:4vw; top:40px }
+code,td { overflow-wrap:anywhere }
+code,p { color:#475c71 }
+form,footer { display:flex; gap:10px; align-items:center }
+input { flex:1; min-width:0 }
+form button { background:#13675d; color:white }
+table { width:100%; border-collapse:collapse; text-align:left; table-layout:fixed }
+td,th { padding:12px 5px; border-bottom:1px solid #e6edf3 }
+th { color:#506479; font-size:13px }
+footer { margin-top:18px }
+footer span { margin-right:auto }

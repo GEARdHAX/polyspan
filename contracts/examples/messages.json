@@ -392,5 +392,57 @@
       },
       "heartbeat": false
     }
+  },
+  {
+    "name": "desktop status",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "d6",
+      "method": "app.status",
+      "params": {}
+    }
+  },
+  {
+    "name": "no settings changes",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "d6",
+      "method": "app.status",
+      "params": {
+        "dry_run": false
+      }
+    }
+  },
+  {
+    "name": "template page",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "d6",
+      "method": "templates.list",
+      "params": {
+        "limit": 50,
+        "cursor": 0,
+        "search": "Welcome"
+      }
+    }
+  },
+  {
+    "name": "oversized page",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "d6",
+      "method": "templates.list",
+      "params": {
+        "limit": 51
+      }
+    }
   }
 ]

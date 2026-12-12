@@ -9,7 +9,7 @@ from backend.application.context import AppContext
 from backend.application.errors import AuthRequiredError
 
 # Everything the desktop app may do needs these, so sign-in asks for them once (the same set `refresh` uses).
-from services.gmail_service import READ_SCOPE, SCOPES, SCOPES_WITH_READ  # noqa: F401
+from services.google_scopes import READ_SCOPE, SCOPES, SCOPES_WITH_READ  # noqa: F401
 
 MAX_CLIENT_FILE_BYTES = 64 * 1024
 
