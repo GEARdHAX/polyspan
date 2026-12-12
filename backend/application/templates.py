@@ -51,6 +51,43 @@ def list_templates(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return [_public(conn, r, full=False) for r in rows]
 
 
+def _escape_like(term: str) -> str:
+    return term.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+
+
+def list_templates_page(
+    conn: sqlite3.Connection,
+    *,
+    limit: int = 50,
+    cursor: Optional[int] = None,
+    search: Optional[str] = None,
+) -> dict[str, Any]:
+    """Return one SQL-filtered, SQL-paginated page of templates: items, next_cursor, total."""
+    page_size = max(1, min(int(limit), 200))
+    offset = 0 if cursor is None else max(0, int(cursor))
+    term = (search or '').strip()
+
+    where_sql = ''
+    params: tuple[Any, ...] = ()
+    if term:
+        pattern = f'%{_escape_like(term)}%'
+        where_sql = (
+            "WHERE name LIKE ? ESCAPE '\\' COLLATE NOCASE "
+            "OR COALESCE(description, '') LIKE ? ESCAPE '\\' COLLATE NOCASE "
+            "OR subject LIKE ? ESCAPE '\\' COLLATE NOCASE"
+        )
+        params = (pattern, pattern, pattern)
+
+    total = conn.execute(f'SELECT COUNT(*) FROM templates {where_sql}', params).fetchone()[0]
+    rows = conn.execute(
+        f'SELECT * FROM templates {where_sql} ORDER BY name COLLATE NOCASE, id LIMIT ? OFFSET ?',
+        (*params, page_size, offset),
+    ).fetchall()
+    items = [_public(conn, r, full=False) for r in rows]
+    next_cursor = offset + len(items) if offset + len(items) < total else None
+    return {'items': items, 'next_cursor': next_cursor, 'total': total}
+
+
 def get_template(conn: sqlite3.Connection, template_id: int) -> dict[str, Any]:
     return _public(conn, _row(conn, template_id), full=True)
 

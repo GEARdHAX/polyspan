@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "app.status.schema.json",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "nullable_int": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "nullable_str": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4096
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "nullable_bool": {
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "check": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": [
+            "database",
+            "google_client",
+            "google_sign_in",
+            "tracking"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "id",
+        "ok",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "home": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768
+        },
+        "env_file": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768
+        },
+        "env_file_exists": {
+          "type": "boolean"
+        },
+        "demo": {
+          "type": "boolean"
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "dry_run": {
+              "type": "boolean"
+            },
+            "sending_enabled": {
+              "type": "boolean"
+            },
+            "locks_open": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "dry_run",
+            "sending_enabled",
+            "locks_open"
+          ],
+          "additionalProperties": false
+        },
+        "tracking": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "$ref": "app.status.schema.json#/$defs/nullable_bool"
+            },
+            "error": {
+              "$ref": "app.status.schema.json#/$defs/nullable_str"
+            }
+          },
+          "required": [
+            "enabled",
+            "error"
+          ],
+          "additionalProperties": false
+        },
+        "database": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32768
+            },
+            "exists": {
+              "type": "boolean"
+            },
+            "ready": {
+              "type": "boolean"
+            },
+            "current": {
+              "$ref": "app.status.schema.json#/$defs/nullable_int"
+            },
+            "latest": {
+              "$ref": "app.status.schema.json#/$defs/nullable_int"
+            },
+            "pending": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "maxItems": 200
+            },
+            "error": {
+              "$ref": "app.status.schema.json#/$defs/nullable_str"
+            }
+          },
+          "required": [
+            "path",
+            "exists",
+            "ready",
+            "current",
+            "latest",
+            "pending",
+            "error"
+          ],
+          "additionalProperties": false
+        },
+        "google": {
+          "type": "object",
+          "properties": {
+            "client_ok": {
+              "type": "boolean"
+            },
+            "client_problem": {
+              "$ref": "app.status.schema.json#/$defs/nullable_str"
+            },
+            "signed_in": {
+              "type": "boolean"
+            },
+            "scopes_ok": {
+              "type": "boolean"
+            },
+            "demo": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "client_ok",
+            "client_problem",
+            "signed_in",
+            "scopes_ok",
+            "demo"
+          ],
+          "additionalProperties": false
+        },
+        "templates_dir": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32768
+            },
+            "importable": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "path",
+            "importable"
+          ],
+          "additionalProperties": false
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "app.status.schema.json#/$defs/check"
+          },
+          "maxItems": 20
+        },
+        "ready": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "home",
+        "env_file",
+        "env_file_exists",
+        "demo",
+        "safety",
+        "tracking",
+        "database",
+        "google",
+        "templates_dir",
+        "checks",
+        "ready"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
