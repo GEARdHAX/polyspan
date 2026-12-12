@@ -51,6 +51,38 @@ def _handle_request(request, jobs=None):
             "database_path": db_path,
         }
 
+    if method == "app.status":
+        from backend.application.context import AppContext
+        from backend.application.setup import app_status
+
+        return app_status(AppContext.load())
+
+    if method == "templates.list":
+        from contextlib import closing
+        from backend.application.context import AppContext
+        from backend.application.db import open_db
+        from backend.application.templates import list_templates_page
+
+        ctx = AppContext.load()
+        params = request["params"]
+        with closing(open_db(ctx.db_path, write=False)) as conn:
+            return list_templates_page(
+                conn,
+                limit=params.get("limit", 50),
+                cursor=params.get("cursor"),
+                search=params.get("search"),
+            )
+
+    if method == "templates.get":
+        from contextlib import closing
+        from backend.application.context import AppContext
+        from backend.application.db import open_db
+        from backend.application.templates import get_template
+
+        ctx = AppContext.load()
+        with closing(open_db(ctx.db_path, write=False)) as conn:
+            return get_template(conn, request["params"]["id"])
+
     return jobs.request(method, request["params"])
 
 
