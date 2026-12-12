@@ -1,4 +1,4 @@
-"""Detached worker lifecycle tests, with fake Google operations only."""
+﻿"""Detached worker lifecycle tests, with fake Google operations only."""
 
 import json
 import os
@@ -104,7 +104,7 @@ from backend.application import runner
 from backend.jobs import store, worker
 from services.tracking_store import TrackingStore
 
-def interrupted(ctx, conn, campaign, plan, count, job_id, progress, cancelled):
+def interrupted(ctx, conn, campaign, plan, count, job_id, progress, cancelled, *, confirmed_plan_token):
     TrackingStore(ctx.db_path).reserve_send(
         'Demo|first@example.test', 'Demo', 2, 'first@example.test', 'test', 'test', False,
         on_reserve=lambda tx, message_id: store.track_reservation(tx, job_id, message_id),
@@ -134,10 +134,15 @@ def test_worker_survives_sidecar_exit(job_home):
     # finish after the test releases it, which rules out a pre-exit success.
     Path(job_home.home, '.polyspan-demo').touch()
     with RunLock(job_home.lock_path):
-        payload = json.dumps({'method': 'jobs.start', 'params': {'kind': 'auth.sign_in'}}) + '\n'
+        payload = '\n'.join([
+            json.dumps({'protocol_version': 1, 'request_id': 'hello', 'method': 'hello', 'params': {}}),
+            json.dumps({'protocol_version': 1, 'request_id': 'start', 'method': 'jobs.start',
+                        'params': {'kind': 'auth.sign_in'}}),
+            '',
+        ])
         sidecar = subprocess.run([sys.executable, '-m', 'backend.ipc'], cwd=ROOT, input=payload,
                                  text=True, capture_output=True, timeout=5, check=True)
-        job_id = json.loads(sidecar.stdout.splitlines()[0])['result']['job_id']
+        job_id = json.loads(sidecar.stdout.splitlines()[1])['result']['job_id']
         job = JobManager().request('jobs.get', {'job_id': job_id})
         assert job['status'] in ('queued', 'running')
     manager = JobManager()
@@ -202,3 +207,14 @@ def test_running_worker_honors_cancel_before_operation(job_home):
     assert job['result'] is None
     assert not manager._children
     assert_locks_released(job_home, job_id)
+
+
+def test_wire_job_errors_do_not_expose_stored_provider_text(job_home):
+    with closing(open_db(job_home.db_path, write=True)) as conn:
+        job_id = store.create(conn, 'auth.sign_in', {}, None)
+        store.finish(conn, job_id, 'failed', code='NOT_READY',
+                     message='Provider details should remain private.',
+                     result={'provider_error': 'Provider details should remain private.'})
+    job = JobManager().request('jobs.get', {'job_id': job_id})
+    assert job['error'] == {'code': 'CONFLICT', 'message': 'The request conflicts with the current state.'}
+    assert job['result'] is None

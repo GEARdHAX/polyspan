@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jobs.get.schema.json",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "job_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "job_id"
+      ],
+      "additionalProperties": false
+    },
+    "result": {
+      "$ref": "job-events.schema.json#/$defs/snapshot"
+    }
+  }
+}

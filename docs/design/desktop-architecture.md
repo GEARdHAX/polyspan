@@ -83,18 +83,19 @@ stdout line is valid protocol JSON.
 
 ## 4. IPC contract
 
-Builds on starter issue 18 (`serve-stdio`), which should be implemented to this format.
+The sidecar runs as `python -m backend.ipc`. The wire contracts live in [contracts](../../contracts/README.md).
 
 ### 4.1 Framing and messages
 
 - One UTF-8 JSON object per line (`\n`). Maximum line length 1 MiB; a longer line is rejected with an error and
   skipped. No other output on stdout.
-- Request: `{"v": 1, "id": "r-17", "method": "templates.list", "params": {}}`
-- Response: `{"v": 1, "id": "r-17", "result": {...}}` or `{"v": 1, "id": "r-17", "error": {"code": "NOT_FOUND",
-  "message": "template 4 does not exist", "data": {}}}`
-- Event (sidecar to main, no `id`): `{"v": 1, "event": "job.progress", "job": "j-3", "seq": 12, "data": {...}}`
-- The first exchange is `hello`: the sidecar returns protocol version, app version and database schema version.
-  Main refuses to continue on a protocol mismatch (it shows "reinstall" rather than guessing).
+- Request: `{"protocol_version":1,"request_id":"r-17","method":"ping","params":{}}`
+- Success: `{"protocol_version":1,"request_id":"r-17","ok":true,"result":{"pong":true}}`
+- Failure: `{"protocol_version":1,"request_id":"r-17","ok":false,"error":{"code":"NOT_FOUND",
+  "message":"The requested item was not found."}}`
+- Job events carry `protocol_version`, `event`, `job_id`, `seq`, `data` and `heartbeat`.
+- The first successful exchange is `hello`. It returns the protocol version, app version and database schema
+  version. A mismatched protocol version is rejected before dispatch. Other operations require a successful hello.
 
 ### 4.2 Errors
 
@@ -138,7 +139,7 @@ envelope. It accepts the following `params` for job methods:
 Supported kinds are `auth.sign_in`, `sheets.inspect` (`url`, optional
 `worksheet` and `template_id`), and `campaign.plan`, `campaign.refresh`,
 and `campaign.send` (`campaign_id`). Sending also requires
-`plan_job_id` and `confirm_count`. Database preparation still happens
+`plan_job_id`, `plan_token` and `confirm_count`. Database preparation still happens
 before the job API can be used.
 
 Events carry `protocol_version`, `event`, `job_id`, `seq`, `data`,

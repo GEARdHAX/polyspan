@@ -196,7 +196,8 @@ def plan_campaign(ctx: AppContext, conn: sqlite3.Connection, campaign_id: int, p
 
 
 # -- send --------------------------------------------------------------------------------------------------------------
-def _check_plan(conn: sqlite3.Connection, campaign_id: int, plan_job_id: int, confirm_count: int) -> dict:
+def _check_plan(conn: sqlite3.Connection, campaign_id: int, plan_job_id: int, confirm_count: int,
+                confirmed_plan_token: Optional[str]) -> dict:
     job = conn.execute('SELECT * FROM jobs WHERE id=?', (plan_job_id,)).fetchone()
     if job is None or job['kind'] != 'campaign.plan' or job['campaign_id'] != campaign_id:
         raise Conflict('That dry run does not belong to this campaign. Run a new dry run.')
@@ -205,6 +206,8 @@ def _check_plan(conn: sqlite3.Connection, campaign_id: int, plan_job_id: int, co
     plan = loads(job['result'], {})
     if not plan.get('token'):
         raise Conflict('That dry run found a problem with the campaign; fix it and run a new dry run.')
+    if confirmed_plan_token != plan['token']:
+        raise Conflict('The confirmation does not match the dry run. Run a new dry run.')
     expires = datetime.fromisoformat(plan['expires_at'])
     if datetime.now(timezone.utc) > expires:
         raise Conflict('That dry run is more than 10 minutes old. Run a new dry run.')
@@ -216,7 +219,8 @@ def _check_plan(conn: sqlite3.Connection, campaign_id: int, plan_job_id: int, co
 
 
 def send_campaign(ctx: AppContext, conn: sqlite3.Connection, campaign_id: int, plan_job_id: int, confirm_count: int,
-                  job_id: Optional[int], progress: ProgressFn, cancelled: CancelledFn) -> dict[str, Any]:
+                  job_id: Optional[int], progress: ProgressFn, cancelled: CancelledFn, *,
+                  confirmed_plan_token: Optional[str]) -> dict[str, Any]:
     from backend.integrations.google import clients
     from services.refresh import get_refresh_logger, refresh, sanitize
     from services.tracking_health import check_tracking_endpoint, guard_before_send
@@ -226,7 +230,7 @@ def send_campaign(ctx: AppContext, conn: sqlite3.Connection, campaign_id: int, p
         raise SendingLocked('Sending is switched off (DRY_RUN is not false or ENABLE_EMAIL_SENDING is not true in '
                             f'{ctx.env_file}). Nothing was sent.')
     # 2. the confirmed plan, and nothing about the campaign changed since
-    plan = _check_plan(conn, campaign_id, plan_job_id, confirm_count)
+    plan = _check_plan(conn, campaign_id, plan_job_id, confirm_count, confirmed_plan_token)
     ec = campaign_repo.engine_config(conn, campaign_id)
     if plan.get('version') != ec['version']:
         raise Conflict('The campaign or its template was edited after the dry run. Run a new dry run.')

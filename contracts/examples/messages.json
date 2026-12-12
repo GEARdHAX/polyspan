@@ -1,0 +1,396 @@
+[
+  {
+    "name": "hello",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "method": "hello",
+      "params": {}
+    }
+  },
+  {
+    "name": "wrong protocol",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 2,
+      "request_id": "r-1",
+      "method": "hello",
+      "params": {}
+    }
+  },
+  {
+    "name": "boolean protocol",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": true,
+      "request_id": "r-1",
+      "method": "hello",
+      "params": {}
+    }
+  },
+  {
+    "name": "unrecognized method",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "method": "other",
+      "params": {}
+    }
+  },
+  {
+    "name": "unexpected property",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "method": "ping",
+      "params": {},
+      "debug": true
+    }
+  },
+  {
+    "name": "paginated job list",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "method": "jobs.list",
+      "params": {
+        "limit": 100,
+        "cursor": 3
+      }
+    }
+  },
+  {
+    "name": "page exceeds the maximum",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "method": "jobs.list",
+      "params": {
+        "limit": 101
+      }
+    }
+  },
+  {
+    "name": "null initial cursor",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "method": "jobs.list",
+      "params": {
+        "limit": 1,
+        "cursor": null
+      }
+    }
+  },
+  {
+    "name": "integer cursor required",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "method": "jobs.list",
+      "params": {
+        "cursor": "3"
+      }
+    }
+  },
+  {
+    "name": "unsafe JS integer rejected",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "method": "jobs.get",
+      "params": {
+        "job_id": 9007199254740992
+      }
+    }
+  },
+  {
+    "name": "valid send confirmation",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "method": "jobs.start",
+      "params": {
+        "kind": "campaign.send",
+        "params": {
+          "campaign_id": 1,
+          "plan_job_id": 2,
+          "plan_token": "0000000000000000000000000000000000000000000000000000000000000000",
+          "confirm_count": 4
+        }
+      }
+    }
+  },
+  {
+    "name": "missing plan token rejected",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "method": "jobs.start",
+      "params": {
+        "kind": "campaign.send",
+        "params": {
+          "campaign_id": 1,
+          "plan_job_id": 2,
+          "confirm_count": 4
+        }
+      }
+    }
+  },
+  {
+    "name": "missing confirmed count rejected",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "method": "jobs.start",
+      "params": {
+        "kind": "campaign.send",
+        "params": {
+          "campaign_id": 1,
+          "plan_job_id": 2,
+          "plan_token": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      }
+    }
+  },
+  {
+    "name": "unexpected recipient input rejected",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "method": "jobs.start",
+      "params": {
+        "kind": "campaign.send",
+        "params": {
+          "campaign_id": 1,
+          "plan_job_id": 2,
+          "plan_token": "0000000000000000000000000000000000000000000000000000000000000000",
+          "confirm_count": 4,
+          "recipients": []
+        }
+      }
+    }
+  },
+  {
+    "name": "hello versions",
+    "type": "response",
+    "valid": true,
+    "method": "hello",
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "ok": true,
+      "result": {
+        "protocol_version": 1,
+        "application_version": "0.1.0",
+        "schema_version": 3
+      }
+    }
+  },
+  {
+    "name": "status",
+    "type": "response",
+    "valid": true,
+    "method": "status",
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "ok": true,
+      "result": {
+        "database": {
+          "exists": false,
+          "current": 0,
+          "latest": 3,
+          "pending": [
+            "0001_baseline"
+          ]
+        },
+        "database_path": "data/tracking.db"
+      }
+    }
+  },
+  {
+    "name": "job page",
+    "type": "response",
+    "valid": true,
+    "method": "jobs.list",
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "ok": true,
+      "result": {
+        "jobs": [],
+        "next_cursor": null
+      }
+    }
+  },
+  {
+    "name": "unknown field in hello response",
+    "type": "response",
+    "valid": false,
+    "method": "hello",
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-1",
+      "ok": true,
+      "result": {
+        "protocol_version": 1,
+        "application_version": "0.1.0",
+        "schema_version": 3,
+        "extra": 1
+      }
+    }
+  },
+  {
+    "name": "fixed validation error",
+    "type": "response",
+    "valid": true,
+    "method": "ping",
+    "value": {
+      "protocol_version": 1,
+      "request_id": null,
+      "ok": false,
+      "error": {
+        "code": "VALIDATION_FAILED",
+        "message": "Request parameters are invalid."
+      }
+    }
+  },
+  {
+    "name": "reject legacy error code",
+    "type": "response",
+    "valid": false,
+    "method": "ping",
+    "value": {
+      "protocol_version": 1,
+      "request_id": null,
+      "ok": false,
+      "error": {
+        "code": "invalid_json",
+        "message": "Invalid IPC request."
+      }
+    }
+  },
+  {
+    "name": "reject non-catalog error text",
+    "type": "response",
+    "valid": false,
+    "method": "ping",
+    "value": {
+      "protocol_version": 1,
+      "request_id": null,
+      "ok": false,
+      "error": {
+        "code": "INTERNAL",
+        "message": "Provider text must not be forwarded."
+      }
+    }
+  },
+  {
+    "name": "job progress",
+    "type": "event",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "event": "job.progress",
+      "job_id": 2,
+      "seq": 1,
+      "data": {
+        "id": 2,
+        "kind": "campaign.plan",
+        "status": "running",
+        "campaign_id": 1,
+        "progress": {
+          "stage": "reading"
+        },
+        "cancel_requested": false,
+        "error": null,
+        "created_at": "2026-01-01T00:00:00Z",
+        "started_at": "2026-01-01T00:00:00Z",
+        "finished_at": null
+      },
+      "heartbeat": false
+    }
+  },
+  {
+    "name": "event without version",
+    "type": "event",
+    "valid": false,
+    "value": {
+      "event": "job.progress",
+      "job_id": 2,
+      "seq": 1,
+      "data": {
+        "id": 2,
+        "kind": "campaign.plan",
+        "status": "running",
+        "campaign_id": 1,
+        "progress": {
+          "stage": "reading"
+        },
+        "cancel_requested": false,
+        "error": null,
+        "created_at": "2026-01-01T00:00:00Z",
+        "started_at": "2026-01-01T00:00:00Z",
+        "finished_at": null
+      },
+      "heartbeat": false
+    }
+  },
+  {
+    "name": "job finished",
+    "type": "event",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "event": "job.finished",
+      "job_id": 2,
+      "seq": 2,
+      "data": {
+        "id": 2,
+        "kind": "campaign.plan",
+        "status": "succeeded",
+        "campaign_id": 1,
+        "progress": {
+          "stage": "reading"
+        },
+        "cancel_requested": false,
+        "error": null,
+        "created_at": "2026-01-01T00:00:00Z",
+        "started_at": "2026-01-01T00:00:00Z",
+        "finished_at": "2026-01-01T00:00:01Z",
+        "result": {
+          "token": "0000000000000000000000000000000000000000000000000000000000000000",
+          "ready": 4
+        }
+      },
+      "heartbeat": false
+    }
+  }
+]
