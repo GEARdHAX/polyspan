@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "app.status.schema.json",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "ready": {
+          "type": "boolean"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "enum": [
+                  "database",
+                  "google_client",
+                  "google_sign_in",
+                  "tracking"
+                ]
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "id",
+              "ok",
+              "message"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 4
+        },
+        "env_file": {
+          "type": "string",
+          "maxLength": 32768
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "dry_run": {
+              "type": "boolean"
+            },
+            "sending_enabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "dry_run",
+            "sending_enabled"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "ready",
+        "checks",
+        "env_file",
+        "safety"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
