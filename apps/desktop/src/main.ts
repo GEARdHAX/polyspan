@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, session } from "electron";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { ownsFrame } from "./origin.ts";
 import { operations, sidecar } from "./sidecar.ts";
 
 const page = pathToFileURL(join(__dirname, "ui", "index.html")).href;
@@ -13,8 +14,8 @@ app.whenReady().then(async () => {
   const isolated = session.fromPartition("polyspan");
   isolated.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
   isolated.setPermissionCheckHandler(() => false);
+  const base = new URL(".", page).href;
   isolated.webRequest.onBeforeRequest(({ url }, done) => {
-    const base = new URL(".", page).href;
     done({ cancel: !url.startsWith(base) || !/^[\w-]+\.(js|html|css)$/.test(url.slice(base.length)) });
   });
   const window = new BrowserWindow({
@@ -32,8 +33,7 @@ app.whenReady().then(async () => {
   view.on("will-frame-navigate", event => event.preventDefault());
   for (const method of operations) {
     ipcMain.handle(method, async (event, ...args: unknown[]) => {
-      if (event.sender !== view || event.senderFrame !== view.mainFrame ||
-          event.senderFrame.url !== page || args.length !== 1) throw Error("Request denied");
+      if (!ownsFrame(view, event, page) || args.length !== 1) throw Error("Request denied");
       try {
         return await service.read(method, args[0]);
       } catch {

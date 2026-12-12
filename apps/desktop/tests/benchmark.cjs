@@ -25,11 +25,27 @@ app.on("quit", () => rmSync(home, { recursive: true, force: true }));
 // Observe the actual Python spawn and first stdout chunk without logging payloads.
 const childProcess = require("node:child_process");
 const spawn = childProcess.spawn;
-let handshakeMs;
+let handshakeMs, sidecar;
+function pythonKiB() {
+  if (!sidecar || sidecar.exitCode !== null || sidecar.signalCode !== null) return null;
+  const pid = sidecar.pid;
+  if (process.platform === "linux") {
+    const status = require("node:fs").readFileSync("/proc/" + pid + "/status", "utf8");
+    return Number(status.match(/^VmRSS:\s+(\d+)/m)?.[1]) || null;
+  }
+  if (process.platform === "win32") {
+    const sample = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+      "(Get-Process -Id " + pid + ").WorkingSet64"], { windowsHide: true, shell: false, encoding: "utf8" });
+    return Math.round(Number(sample.stdout) / 1024) || null;
+  }
+  return null;
+}
 childProcess.spawn = function (command, args, options) {
   const start = performance.now();
   const proc = spawn(command, args, options);
   if (args.includes("backend.ipc")) {
+    assert.equal(sidecar, undefined);
+    sidecar = proc;
     assert.equal(options.windowsHide, true);
     assert.equal(options.shell, false);
     proc.stdout.once("data", () => { handshakeMs = performance.now() - start; });
@@ -40,6 +56,7 @@ const started = performance.now();
 app.disableHardwareAcceleration();
 const timeout = setTimeout(() => app.exit(1), 30000);
 app.once("browser-window-created", async (_, win) => {
+  assert.equal(sidecar, undefined);
   const view = win.webContents;
   const run = expression => view.executeJavaScript(expression);
   const wait = text => run(`new Promise(resolve => {
@@ -65,11 +82,34 @@ app.once("browser-window-created", async (_, win) => {
     await wait("51–51 of 51");
     assert.equal(await run('document.body.textContent.includes("Hidden body")'), false);
     const memory = () => app.getAppMetrics().map(p => [p.type, p.memory.workingSetSize]);
+    await run('document.querySelector("footer button:first-of-type").click()');
+    await wait("1–50 of 51");
+    await run('document.querySelector("input").value = "sample 50"; document.querySelector("form").requestSubmit()');
+    await wait("1–1 of 1");
+    assert.equal(await run('document.querySelector("tbody td").textContent'), "Sample 50");
+    await run('document.querySelector("input").value = "missing"; document.querySelector("form").requestSubmit()');
+    await wait("No matching templates");
+    await run('document.querySelector("input").value = ""; document.querySelector("form").requestSubmit()');
+    await wait("1–50 of 51");
+    const page = view.getURL();
+    assert.equal(await run('window.open("about:blank") === null'), true);
+    const denied = new Promise(resolve => view.once("will-frame-navigate", event => resolve(event.defaultPrevented)));
+    await run('setTimeout(() => location.assign("app.js"), 0)');
+    assert.equal(await denied, true);
+    assert.equal(view.getURL(), page);
     const open = memory();
+    open.push(["Python", pythonKiB()]);
     win.hide();
     await new Promise(resolve => setTimeout(resolve, 500));
-    console.log(JSON.stringify({ handshakeMs, statusMs: first, templatesMs: templates, openKiB: open, hiddenKiB: memory() }));
+    const hidden = memory();
+    hidden.push(["Python", pythonKiB()]);
+    console.log(JSON.stringify({ handshakeMs, statusMs: first, templatesMs: templates, openKiB: open, hiddenKiB: hidden }));
     clearTimeout(timeout);
+    if (process.argv.includes("--idle-sample")) {
+      await new Promise(resolve => setTimeout(resolve, 360000));
+      const electron = memory();
+      console.log(JSON.stringify({ afterSixMinutes: electron.map(([name]) => name), pythonKiB: pythonKiB() }));
+    }
     app.quit();
   } catch (error) { console.error(error); app.exit(1); }
 });

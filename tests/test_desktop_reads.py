@@ -78,3 +78,19 @@ def test_database_reads_are_paged_and_filtered(tmp_path):
     assert literal['result']['total'] == 1
     assert 'body' not in first['result']['items'][0]
     assert Path(path).read_bytes() == original
+
+
+def test_desktop_omits_provider_details_and_private_tracking_errors(tmp_path, monkeypatch):
+    monkeypatch.setenv('TRACKING_ENABLED', 'true')
+    monkeypatch.setenv('TRACKING_BASE_URL', 'secret-invalid-url')
+    token = tmp_path / 'secret-token.json'
+    token.write_text(json.dumps({'token': 'secret-content', 'scopes': []}), encoding='utf-8')
+    status, blocked = call(tmp_path, ('app.status', {}), ('status', {}))
+    assert blocked['error']['code'] == 'UNKNOWN_METHOD'
+    result = status['result']
+    assert set(result) == {'checks', 'safety', 'ready', 'env_file'}
+    assert result['env_file'] == str(tmp_path / '.env')
+    tracking = next(item for item in result['checks'] if item['id'] == 'tracking')
+    assert not tracking['ok']
+    assert tracking['message'] == 'Check the tracking settings.'
+    assert list(tmp_path.iterdir()) == [token]

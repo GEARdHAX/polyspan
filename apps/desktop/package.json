@@ -11,7 +11,8 @@
     "test": "npm run build && node --test tests/*.test.ts",
     "test:renderer": "npm run build && electron tests/renderer.cjs",
     "benchmark": "npm run build && electron tests/benchmark.cjs",
-    "harden": "node harden.mjs"
+    "harden": "node harden.mjs",
+    "test:windows": "npm run typecheck && npm test && node tests/windows.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

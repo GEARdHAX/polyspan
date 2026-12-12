@@ -22,6 +22,21 @@ after installation. On a headless Linux worker, after building, use
 `./node_modules/.bin/electron --ozone-platform=headless tests/renderer.cjs` and repeat
 with `tests/benchmark.cjs`. Keep Chromium sandboxing enabled.
 
+### Windows verification
+
+From an interactive Windows session with the repository Python environment active, run
+`npm run test:windows` after `npm ci`. The command checks types, builds the app, runs bridge
+tests and verifies fuse values on a disposable copy of the Windows Electron executable.
+It uses Electron's own sample archive for staging and never executes the modified copy.
+It then runs the renderer and integration tests on the development runtime. The integration
+test measures working sets in KiB, including Python via a read-only PowerShell process query.
+It hides the window for six minutes before counting the remaining processes. Leave it running
+until it exits. The sample archive does not establish integrity of a packaged Polyspan build.
+
+On Linux, run the longer check with
+`./node_modules/.bin/electron --ozone-platform=headless tests/benchmark.cjs --idle-sample`
+after building. A null Python sample means memory was unavailable.
+
 ## Read boundary
 
 The UI uses a frozen bridge with two calls. The main process verifies the originating
@@ -74,5 +89,8 @@ Electron working sets in KiB for run 2, captured open and 500 ms after hiding th
 | Utility | 84028 | 84032 |
 | Renderer | 121780 | 119652 |
 
-These are headless measurements. Windows timings, native window paint, Python working set
-and a six-minute idle process count remain unmeasured. The shell has no tray or idle timer.
+A separate headless Linux idle run measured the Python sidecar at 14,564 KiB RSS with
+the window open, hidden and after six minutes hidden. Five processes remained in the
+sample at six minutes: the Electron browser, GPU process, utility process, renderer and
+Python sidecar. The shell has no tray or idle timer. Windows timings and physical
+display paint remain unmeasured.
