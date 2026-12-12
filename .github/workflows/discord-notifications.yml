@@ -1,0 +1,42 @@
+# Sends branded Discord notifications for new and assigned issues, pull requests and releases.
+#
+# Security notes:
+# - pull_request_target is used only so that pull requests from forks can see the webhook secret. This workflow
+#   NEVER checks out, installs or runs code from a pull request. It checks out only the trusted script from the
+#   default branch and reads the event data from the file GitHub provides.
+# - Titles, descriptions and names from issues and pull requests are never placed into a script or a command. The
+#   script reads them as data from the event file.
+# - The token can only read the repository. The webhook URL comes from the repository secret
+#   POLYSPAN_DISCORD_WEBHOOK_URL and is never printed.
+# - A manual run (workflow_dispatch) sends one clearly labelled test message and changes nothing on GitHub.
+name: Discord notifications
+
+on:
+  issues:
+    types: [opened, assigned, closed]
+  pull_request_target:
+    types: [opened, ready_for_review, closed]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    name: Send Discord notification
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the trusted script from the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Send the notification
+        env:
+          POLYSPAN_DISCORD_WEBHOOK_URL: ${{ secrets.POLYSPAN_DISCORD_WEBHOOK_URL }}
+        run: python3 .github/scripts/discord_notify.py
