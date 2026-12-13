@@ -16,12 +16,24 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
+def _resolve_home(chosen):
+    return (chosen, os.path.abspath(os.path.expanduser(chosen)))
+
+
+_initial = os.environ.get('POLYSPAN_HOME', '').strip()
+_pinned_home = _resolve_home(_initial) if _initial else None
+
+
 def home():
     """Absolute path of the Polyspan home folder (it may not exist yet)."""
+    global _pinned_home
     chosen = os.environ.get('POLYSPAN_HOME', '').strip()
-    if chosen:
-        return os.path.abspath(os.path.expanduser(chosen))
-    return str(PROJECT_ROOT)
+    if not chosen:
+        _pinned_home = None
+        return str(PROJECT_ROOT)
+    if _pinned_home is None or _pinned_home[0] != chosen:
+        _pinned_home = _resolve_home(chosen)
+    return _pinned_home[1]
 
 
 def resolve(path):

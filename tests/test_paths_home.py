@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-from services import paths
+from services import envfile, logger, paths, tracking_settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -76,3 +76,45 @@ def test_importing_the_logger_creates_no_folder(tmp_path):
     home.mkdir()
     _child(home, tmp_path, "import services.logger")
     assert list(home.iterdir()) == []
+
+
+def test_polyspan_home_and_subpaths_with_spaces_stay_inside_home(monkeypatch, tmp_path):
+    spaced_home = tmp_path / 'My Polyspan Home'
+    monkeypatch.setenv('POLYSPAN_HOME', str(spaced_home))
+    monkeypatch.delenv('POLYSPAN_ENV_FILE', raising=False)
+    monkeypatch.delenv('TRACKING_DB_PATH', raising=False)
+    expected_home = str(spaced_home)
+    derived = [
+        os.path.join(logger.log_dir(), 'execution.log'),
+        tracking_settings.load_settings().db_path,
+        paths.resolve(os.path.join('data', 'polyspan.lock')),
+        envfile.env_file(),
+        paths.resolve('my templates/custom file.txt'),
+    ]
+    assert paths.home() == expected_home
+    for path in derived:
+        assert os.path.isabs(path)
+        assert os.path.commonpath([expected_home, path]) == expected_home
+
+
+def test_relative_polyspan_home_resolves_to_cwd_and_survives_chdir(monkeypatch, tmp_path):
+    start_dir = tmp_path / 'start dir'
+    other_dir = tmp_path / 'other dir'
+    start_dir.mkdir()
+    other_dir.mkdir()
+    monkeypatch.chdir(start_dir)
+    monkeypatch.setenv('POLYSPAN_HOME', 'rel-home')
+    monkeypatch.delenv('POLYSPAN_ENV_FILE', raising=False)
+    monkeypatch.delenv('TRACKING_DB_PATH', raising=False)
+    expected_home = os.path.join(str(start_dir), 'rel-home')
+    assert paths.home() == expected_home
+    assert envfile.env_file() == os.path.join(expected_home, '.env')
+    assert os.path.join(logger.log_dir(), 'execution.log') == os.path.join(expected_home, 'logs', 'execution.log')
+    assert tracking_settings.load_settings().db_path == os.path.join(expected_home, 'data', 'tracking.db')
+    assert paths.resolve(os.path.join('data', 'polyspan.lock')) == os.path.join(expected_home, 'data', 'polyspan.lock')
+    monkeypatch.chdir(other_dir)
+    assert paths.home() == expected_home
+    assert envfile.env_file() == os.path.join(expected_home, '.env')
+    assert os.path.join(logger.log_dir(), 'execution.log') == os.path.join(expected_home, 'logs', 'execution.log')
+    assert tracking_settings.load_settings().db_path == os.path.join(expected_home, 'data', 'tracking.db')
+    assert paths.resolve(os.path.join('data', 'polyspan.lock')) == os.path.join(expected_home, 'data', 'polyspan.lock')
