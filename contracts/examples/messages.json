@@ -493,5 +493,60 @@
         "has_sample_text": false
       }
     }
+  },
+  {
+    "name": "schedule status",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-schedule",
+      "method": "schedule.status",
+      "params": {}
+    }
+  },
+  {
+    "name": "schedule status unexpected params",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-schedule-bad",
+      "method": "schedule.status",
+      "params": {
+        "delete": true
+      }
+    }
+  },
+  {
+    "name": "schedule status response",
+    "type": "response",
+    "method": "schedule.status",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-schedule",
+      "ok": true,
+      "result": {
+        "available": true,
+        "reason": null,
+        "tasks": [
+          {
+            "id": "refresh",
+            "name": "Polyspan-Refresh",
+            "found": true,
+            "last_run": "12/14/2026 9:00:01 AM",
+            "last_result": 0
+          },
+          {
+            "id": "tracker",
+            "name": "Polyspan-Tracker",
+            "found": false,
+            "last_run": null,
+            "last_result": null
+          }
+        ]
+      }
+    }
   }
 ]

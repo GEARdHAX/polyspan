@@ -22,6 +22,8 @@ export type ProtocolRequest = { "protocol_version": ProtocolVersion; "request_id
 export type ProtocolError = { "code": "INVALID_REQUEST"; "message": "Invalid IPC request."; } | { "code": "UNKNOWN_METHOD"; "message": "Unknown IPC method."; } | { "code": "VALIDATION_FAILED"; "message": "Request parameters are invalid."; } | { "code": "NOT_FOUND"; "message": "The requested item was not found."; } | { "code": "CONFLICT"; "message": "The request conflicts with the current state."; } | { "code": "BUSY"; "message": "Another operation is running."; } | { "code": "AUTH_REQUIRED"; "message": "Sign in to continue."; } | { "code": "SENDING_LOCKED"; "message": "Sending is disabled. No email was sent."; } | { "code": "TIMEOUT"; "message": "The operation timed out."; } | { "code": "INTERNAL"; "message": "The operation could not be completed."; };
 export type ProtocolSuccess = { "protocol_version": ProtocolVersion; "request_id": string; "ok": true; "result": Record<string, unknown>; };
 export type ProtocolFailure = { "protocol_version": ProtocolVersion; "request_id": string | null; "ok": false; "error": ProtocolError; };
+export type ScheduleStatusParams = Record<string, never>;
+export type ScheduleStatusResult = { "available": boolean; "reason": "not_windows" | "schtasks_missing" | null; "tasks": Array<{ "id": "refresh" | "tracker"; "name": string; "found": boolean; "last_run": string | null; "last_result": number | null; }>; };
 export type StatusParams = Record<string, never>;
 export type StatusResult = { "database": { "exists": boolean; "current": number; "latest": number; "pending": Array<string>; }; "database_path": string; };
 export type TemplatesGetParams = { "id": number; };
@@ -37,6 +39,7 @@ export interface Methods {
   "jobs.list": { params: JobsListParams; result: JobsListResult; };
   "jobs.start": { params: JobsStartParams; result: JobsStartResult; };
   "ping": { params: PingParams; result: PingResult; };
+  "schedule.status": { params: ScheduleStatusParams; result: ScheduleStatusResult; };
   "status": { params: StatusParams; result: StatusResult; };
   "templates.get": { params: TemplatesGetParams; result: TemplatesGetResult; };
   "templates.list": { params: TemplatesListParams; result: TemplatesListResult; };
@@ -1008,6 +1011,101 @@ export const schemas = {
           "request_id",
           "ok",
           "error"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "schedule.status.schema.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "schedule.status.schema.json",
+    "$defs": {
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "enum": [
+                  "not_windows",
+                  "schtasks_missing"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "enum": [
+                    "refresh",
+                    "tracker"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "found": {
+                  "type": "boolean"
+                },
+                "last_run": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last_result": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "found",
+                "last_run",
+                "last_result"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "required": [
+          "available",
+          "reason",
+          "tasks"
         ],
         "additionalProperties": false
       }

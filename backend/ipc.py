@@ -71,6 +71,11 @@ def _handle_request(request, jobs=None):
         with closing(open_db(ctx.db_path, write=False)) as conn:
             return get_template(conn, request["params"]["id"])
 
+    if method == "schedule.status":
+        from services.schedule_status import status
+
+        return status()
+
     return jobs.request(method, request["params"])
 
 
@@ -100,7 +105,7 @@ def _process_line(raw_line, jobs, *, ready):
     if not valid(request, schema("protocol", "request")):
         return _response(request_id, error=public_error("INVALID_REQUEST"))
     method = request["method"]
-    if jobs is None and method not in ("hello", "app.status", "templates.list", "templates.get"):
+    if jobs is None and method not in ("hello", "app.status", "templates.list", "templates.get", "schedule.status"):
         return _response(request_id, error=public_error("UNKNOWN_METHOD"))
     if method not in METHODS:
         return _response(request_id, error=public_error("UNKNOWN_METHOD"))
