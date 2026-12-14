@@ -444,5 +444,54 @@
         "limit": 51
       }
     }
+  },
+  {
+    "name": "templates get",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-tpl-get",
+      "method": "templates.get",
+      "params": {
+        "id": 1
+      }
+    }
+  },
+  {
+    "name": "templates get missing id",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-tpl-get-bad",
+      "method": "templates.get",
+      "params": {}
+    }
+  },
+  {
+    "name": "templates get response",
+    "type": "response",
+    "method": "templates.get",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-tpl-get",
+      "ok": true,
+      "result": {
+        "id": 1,
+        "name": "Founder Intro",
+        "description": "Short intro",
+        "subject": "Hi {{ first_name }}",
+        "body": "Saw {{ company }} recently.",
+        "variables": [
+          "first_name",
+          "company"
+        ],
+        "used_by": 0,
+        "updated_at": "2026-01-01T00:00:00+00:00",
+        "has_sample_text": false
+      }
+    }
   }
 ]

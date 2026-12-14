@@ -24,6 +24,8 @@ export type ProtocolSuccess = { "protocol_version": ProtocolVersion; "request_id
 export type ProtocolFailure = { "protocol_version": ProtocolVersion; "request_id": string | null; "ok": false; "error": ProtocolError; };
 export type StatusParams = Record<string, never>;
 export type StatusResult = { "database": { "exists": boolean; "current": number; "latest": number; "pending": Array<string>; }; "database_path": string; };
+export type TemplatesGetParams = { "id": number; };
+export type TemplatesGetResult = { "id": number; "name": string; "description": string; "subject": string; "body": string; "variables": Array<string>; "used_by": number; "updated_at": string; "has_sample_text": boolean; };
 export type TemplatesListParams = { "limit"?: number; "cursor"?: number | null; "search"?: string; };
 export type TemplatesListResult = { "items": Array<{ "name": string; "subject": string; "updated_at": string; "variable_count": number; }>; "total": number; "next_cursor": number | null; };
 
@@ -36,6 +38,7 @@ export interface Methods {
   "jobs.start": { params: JobsStartParams; result: JobsStartResult; };
   "ping": { params: PingParams; result: PingResult; };
   "status": { params: StatusParams; result: StatusResult; };
+  "templates.get": { params: TemplatesGetParams; result: TemplatesGetResult; };
   "templates.list": { params: TemplatesListParams; result: TemplatesListResult; };
 }
 
@@ -1065,6 +1068,90 @@ export const schemas = {
         "required": [
           "database",
           "database_path"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "templates.get.schema.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "templates.get.schema.json",
+    "$defs": {
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "body": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 262144
+          },
+          "variables": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "maxItems": 200
+          },
+          "used_by": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "updated_at": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "has_sample_text": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "subject",
+          "body",
+          "variables",
+          "used_by",
+          "updated_at",
+          "has_sample_text"
         ],
         "additionalProperties": false
       }
