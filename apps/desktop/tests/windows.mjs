@@ -23,5 +23,6 @@ try {
 } finally {
   await rm(staging, { recursive: true, force: true });
 }
+run(electron, ["tests/hidden.cjs"]);
 run(electron, ["tests/renderer.cjs"]);
 run(electron, ["tests/benchmark.cjs", "--idle-sample"]);
