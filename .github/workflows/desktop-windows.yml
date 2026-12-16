@@ -2,7 +2,7 @@ name: Desktop Windows verification
 
 on:
   pull_request:
-    branches: [desktop-app]
+    branches: [desktop-app, 'feat/13-tray-startup']
     paths:
       - 'apps/desktop/**'
       - '.github/workflows/desktop-windows.yml'
