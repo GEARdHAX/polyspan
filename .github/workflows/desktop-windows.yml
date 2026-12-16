@@ -1,0 +1,53 @@
+name: Desktop Windows verification
+
+on:
+  pull_request:
+    branches: [desktop-app]
+    paths:
+      - 'apps/desktop/**'
+      - '.github/workflows/desktop-windows.yml'
+  push:
+    branches: [desktop-app]
+    paths:
+      - 'apps/desktop/**'
+      - '.github/workflows/desktop-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: TypeScript, Node tests and Windows Electron integration
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: TypeScript validation
+        run: npm run typecheck
+
+      - name: Node test suite
+        run: npm test
+
+      - name: Native Windows Electron verification
+        run: npm run test:windows
