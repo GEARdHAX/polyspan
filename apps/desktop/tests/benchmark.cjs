@@ -6,6 +6,7 @@ const { tmpdir } = require("node:os");
 const { join, resolve } = require("node:path");
 const assert = require("node:assert/strict");
 const home = mkdtempSync(join(tmpdir(), "polyspan-test-"));
+app.setPath("userData", home);
 Object.assign(process.env, {
   POLYSPAN_HOME: home, POLYSPAN_ENV_FILE: join(home, ".env"), TRACKING_DB_PATH: "data/tracking.db",
   GOOGLE_CREDENTIALS_FILE: "missing.json", GMAIL_TOKEN_FILE: "missing-token.json",

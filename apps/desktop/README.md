@@ -92,5 +92,28 @@ Electron working sets in KiB for run 2, captured open and 500 ms after hiding th
 A separate headless Linux idle run measured the Python sidecar at 14,564 KiB RSS with
 the window open, hidden and after six minutes hidden. Five processes remained in the
 sample at six minutes: the Electron browser, GPU process, utility process, renderer and
-Python sidecar. The shell has no tray or idle timer. Windows timings and physical
+Python sidecar. This sample predates the tray and does not measure a hidden launch. Windows timings and physical
 display paint remain unmeasured.
+
+## Tray and Windows login
+
+Run `npm start -- --hidden` to start with just the tray icon. Double-click the
+icon, choose **Open Polyspan**, or launch the app again to open the workspace.
+Closing the window hides it. **Quit** in the tray stops the app and its sidecar.
+The first read still starts Python. Hiding an already open workspace does not
+stop Python (idle shutdown is separate).
+
+On Windows, use **Settings → Start with Windows** in the window or the matching
+tray checkbox. This is off by default. After the first ready workspace status,
+Polyspan offers it once, with **No thanks** selected. The preference and prompt
+state live in `startup.json` under Electron's per-user `userData` directory.
+Electron manages the current user's `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+value named `Polyspan`, launching with `--hidden`. No service or elevation is needed.
+
+Uninstaller integration: Squirrel's `--squirrel-uninstall` event removes the
+login item and preference. Other packagers must run `Polyspan.exe --remove-login-item`
+as the installing user before deleting the executable. Both cleanup paths
+bypass the instance lock and create no tray, window or sidecar.
+
+The Windows verification command also launches the built app with an isolated
+profile and checks for unexpected windows and child processes in hidden mode.
