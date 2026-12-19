@@ -77,6 +77,15 @@ class OutreachService:
     # bounced, unsubscribed, invalid). A temporary bounce only flags its own row.
     BLOCKING = {'bounced', 'email_bounced', 'responded', 'email_replied', 'unsubscribed', 'do_not_track',
                 'no_recipient'}
+    # Blocking reason (from another tab or the tracking DB, case-insensitive) -> cross-tab skip status.
+    # Any other blocking status (e.g. UNSUBSCRIBED, DO_NOT_TRACK, NO_RECIPIENT) maps to SKIP_SUPPRESSED_ELSEWHERE.
+    ELSEWHERE_OUTCOMES = {
+        'responded': 'SKIP_REPLIED_ELSEWHERE',
+        'replied': 'SKIP_REPLIED_ELSEWHERE',
+        'email_replied': 'SKIP_REPLIED_ELSEWHERE',
+        'bounced': 'SKIP_BOUNCED_ELSEWHERE',
+        'email_bounced': 'SKIP_BOUNCED_ELSEWHERE',
+    }
 
     # Re-send mode (`run.py resend`): only rows already marked with one of these may be emailed again.
     RESEND_OK = {'email_sent', 'email_opened'}
@@ -143,8 +152,12 @@ class OutreachService:
                 index.setdefault(_norm(h), i)
         return index
 
+    @classmethod
+    def _elsewhere_outcome(cls, reason):
+        return cls.ELSEWHERE_OUTCOMES.get(str(reason).strip().casefold(), 'SKIP_SUPPRESSED_ELSEWHERE')
+
     def _scan_blocked(self):
-        """{email: status} for every address that is BOUNCED/RESPONDED in ANY mapped tab."""
+        """{email: status} for every address with a blocking status in ANY mapped tab."""
         blocked = {}
         hrow = self.cfg['header_row']
         for tab, values in self._cache.items():
@@ -227,13 +240,12 @@ class OutreachService:
                 res.update(status='SKIP_INVALID_EMAIL', detail=to)
                 logger.warning(f"[{tab}] row {offset}: invalid recipient {to!r}")
                 continue
-            # Never contact an address that replied or bounced anywhere else (any tab, sheet or tracking DB).
+            # Never contact an address suppressed anywhere else (any tab, sheet or tracking DB).
             elsewhere = self._blocked.get(to.casefold())
             if not elsewhere and self.store:
                 elsewhere = self.store.blocked_reason(to)
             if elsewhere:
-                res.update(status='SKIP_REPLIED_ELSEWHERE' if elsewhere == 'RESPONDED' or elsewhere == 'REPLIED'
-                           else 'SKIP_BOUNCED_ELSEWHERE', detail=elsewhere)
+                res.update(status=self._elsewhere_outcome(elsewhere), detail=elsewhere)
                 logger.warning(f"[{tab}] row {offset}: {to!r} is {elsewhere} in another tab/record; not sending")
                 continue
             key = f"{tab}|{to.casefold()}" + (f"|resend{self.resend[1]}" if self.resend else '')
@@ -285,7 +297,7 @@ class OutreachService:
         if self.store:
             reason = self.store.blocked_reason(to)
             if reason:
-                return 'SKIP_REPLIED_ELSEWHERE' if reason == 'REPLIED' else 'SKIP_BOUNCED_ELSEWHERE'
+                return self._elsewhere_outcome(reason)
         return None
 
     def _send_one(self, tab, tcfg, offset, status_col, key, to, subject, body, attach, res):

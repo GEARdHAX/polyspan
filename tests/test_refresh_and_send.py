@@ -129,14 +129,33 @@ class SuppressionTests(Env):
         self.assertIn('fo@x.com', self.sent_to(gmail))
 
     def test_other_suppression_statuses_block_across_tabs(self):
-        for status in ('UNSUBSCRIBED', 'DO_NOT_TRACK', 'EMAIL_REPLIED', 'EMAIL_BOUNCED', 'NO_RECIPIENT'):
-            sheets = FakeSheetsRW(data_with_earlier_send(status))
-            gmail = CampaignGmail()
-            res = self.outreach(sheets, gmail, store=make_store(Clock()),
-                                dup=DuplicatePreventionService(os.path.join(tempfile.mkdtemp(), 'd.json'))).process_all()
-            follow = next(r for r in res if r['tab'] == 'T-Follow')
-            self.assertTrue(follow['status'].startswith('SKIP_'), (status, follow['status']))
-            self.assertNotIn('fo@x.com', self.sent_to(gmail), status)
+        cases = (
+            ('UNSUBSCRIBED', 'SKIP_SUPPRESSED_ELSEWHERE'),
+            ('DO_NOT_TRACK', 'SKIP_SUPPRESSED_ELSEWHERE'),
+            ('EMAIL_REPLIED', 'SKIP_REPLIED_ELSEWHERE'),
+            ('RESPONDED', 'SKIP_REPLIED_ELSEWHERE'),
+            ('EMAIL_BOUNCED', 'SKIP_BOUNCED_ELSEWHERE'),
+            ('BOUNCED', 'SKIP_BOUNCED_ELSEWHERE'),
+            ('NO_RECIPIENT', 'SKIP_SUPPRESSED_ELSEWHERE'),
+        )
+        for status, expected in cases:
+            with self.subTest(status=status):
+                sheets = FakeSheetsRW(data_with_earlier_send(status))
+                gmail = CampaignGmail()
+                res = self.outreach(
+                    sheets, gmail, store=make_store(Clock()),
+                    dup=DuplicatePreventionService(os.path.join(tempfile.mkdtemp(), 'd.json'))).process_all()
+                follow = next(r for r in res if r['tab'] == 'T-Follow')
+                self.assertEqual(follow['status'], expected)
+                self.assertEqual(follow['detail'], status)
+                self.assertNotIn('fo@x.com', self.sent_to(gmail))
+
+    def test_elsewhere_statuses_are_in_daily_and_history_suppressed_sets(self):
+        from backend.application.history import classify
+        from services.daily import SUPPRESSED as DAILY_SUPPRESSED
+        for status in ('SKIP_REPLIED_ELSEWHERE', 'SKIP_BOUNCED_ELSEWHERE', 'SKIP_SUPPRESSED_ELSEWHERE'):
+            self.assertIn(status, DAILY_SUPPRESSED)
+            self.assertEqual(classify({'status': status}), ('skipped', 'suppressed'))
 
     def test_own_row_suppression_statuses_get_clear_labels(self):
         data = sheet_data()
