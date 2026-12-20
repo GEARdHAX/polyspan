@@ -1,25 +1,79 @@
-import { app, BrowserWindow, ipcMain, session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ownsFrame } from "./origin.ts";
+import { resolveQuit, windowCloseAction } from "./quit.ts";
 import { operations, sidecar } from "./sidecar.ts";
 
 const page = pathToFileURL(join(__dirname, "ui", "index.html")).href;
-const service = sidecar(resolve(__dirname, "../../.."));
+const service = sidecar(resolve(__dirname, "../../.."), {
+  onEvent: event => {
+    const jobEvent = event as { event?: string } | null;
+    if (jobEvent?.event === "job.finished" && BrowserWindow.getAllWindows().length === 0) {
+      app.quit();
+    }
+  },
+  onUnexpectedExit: (attempt, delayMs) => {
+    if (attempt > 5) console.error("The Python sidecar stopped and could not be restarted.");
+    else console.error(`The Python sidecar stopped. Retrying in ${delayMs} ms (attempt ${attempt}).`);
+  },
+});
 app.enableSandbox();
-app.on("before-quit", () => service.close());
-app.on("window-all-closed", () => app.quit());
 
-app.whenReady().then(async () => {
+let readyToQuit = false;
+let checkingQuit = false;
+
+app.on("before-quit", event => {
+  if (readyToQuit) return;
+  event.preventDefault();
+  if (checkingQuit) return;
+  checkingQuit = true;
+  void (async () => {
+    try {
+      const active = await service.hasActiveJob().catch(() => false);
+      const decision = await resolveQuit(active, async () => {
+        const answer = await dialog.showMessageBox({
+          type: "question",
+          buttons: ["Let it finish in the background", "Stop at the next safe point", "Cancel"],
+          defaultId: 0,
+          cancelId: 2,
+          title: "Polyspan",
+          message: "A job is still running.",
+          detail: "Choose what to do before quitting.",
+        });
+        if (answer.response === 1) return "stop";
+        if (answer.response === 2) return "cancel";
+        return "background";
+      });
+      if (!decision.quit) return;
+      await service.shutdown(decision.cancelJobs);
+      readyToQuit = true;
+      app.quit();
+    } finally {
+      checkingQuit = false;
+    }
+  })();
+});
+
+app.on("window-all-closed", () => {
+  if (readyToQuit) return;
+  void (async () => {
+    const active = await service.hasActiveJob().catch(() => false);
+    if (windowCloseAction(active) === "keep-alive") return;
+    app.quit();
+  })();
+});
+
+function createWindow() {
   const isolated = session.fromPartition("polyspan");
   isolated.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
   isolated.setPermissionCheckHandler(() => false);
   const base = new URL(".", page).href;
   isolated.webRequest.onBeforeRequest(({ url }, done) => {
-  const relativePath = url.startsWith(base) ? url.slice(base.length) : "";
+    const relativePath = url.startsWith(base) ? url.slice(base.length) : "";
 
     done({
-      cancel:!relativePath ||!/^(?:[\w-]+\/)*[\w-]+\.(js|html|css|png|woff2)$/.test(relativePath),
+      cancel: !relativePath || !/^(?:[\w-]+\/)*[\w-]+\.(js|html|css|png|woff2)$/.test(relativePath),
     });
   });
   const window = new BrowserWindow({
@@ -36,6 +90,7 @@ app.whenReady().then(async () => {
   view.on("will-navigate", event => event.preventDefault());
   view.on("will-frame-navigate", event => event.preventDefault());
   for (const method of operations) {
+    ipcMain.removeHandler(method);
     ipcMain.handle(method, async (event, ...args: unknown[]) => {
       if (!ownsFrame(view, event, page) || args.length !== 1) throw Error("Request denied");
       try {
@@ -45,5 +100,12 @@ app.whenReady().then(async () => {
       }
     });
   }
-  await window.loadURL(page);
+  return window;
+}
+
+app.whenReady().then(async () => {
+  await createWindow().loadURL(page);
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) void createWindow().loadURL(page);
+  });
 }).catch(() => app.exit(1));

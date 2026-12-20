@@ -76,6 +76,11 @@ def _handle_request(request, jobs=None):
 
         return status()
 
+    if method == "shutdown":
+        if jobs is not None and request["params"].get("cancel_jobs", True):
+            jobs.shutdown(cancel_jobs=True)
+        return {}
+
     return jobs.request(method, request["params"])
 
 
@@ -105,7 +110,9 @@ def _process_line(raw_line, jobs, *, ready):
     if not valid(request, schema("protocol", "request")):
         return _response(request_id, error=public_error("INVALID_REQUEST"))
     method = request["method"]
-    if jobs is None and method not in ("hello", "app.status", "templates.list", "templates.get", "schedule.status"):
+    if jobs is None and method not in (
+        "hello", "app.status", "templates.list", "templates.get", "schedule.status", "shutdown"
+    ):
         return _response(request_id, error=public_error("UNKNOWN_METHOD"))
     if method not in METHODS:
         return _response(request_id, error=public_error("UNKNOWN_METHOD"))
@@ -202,10 +209,19 @@ def main(*, read_only=False):
                 while raw_line and not raw_line.endswith(b"\n"):
                     raw_line = sys.stdin.buffer.readline(MAX_LINE_BYTES + 3)
                 continue
+            try:
+                parsed = json.loads(payload.decode("utf-8"), parse_float=_parse_float, parse_constant=_reject_constant)
+                requested_shutdown = isinstance(parsed, dict) and parsed.get("method") == "shutdown"
+            except (ValueError, RecursionError):
+                requested_shutdown = False
             with dispatch_lock:
                 response = _process_line(payload, jobs, ready=ready)
                 if write(response) and response["ok"] and "protocol_version" in response["result"]:
                     ready = True
+                if requested_shutdown and response["ok"]:
+                    stop.set()
+            if stop.is_set():
+                break
     finally:
         stop.set()
         with output_lock:

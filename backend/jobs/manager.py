@@ -137,6 +137,18 @@ class JobManager:
                 self._observed.setdefault((ctx.db_path, job_id), (None, 0))
             return store.public(store.get(conn, job_id))
 
+    def shutdown(self, *, cancel_jobs=True):
+        """Cooperatively cancel active jobs when asked before the sidecar exits."""
+        ctx = AppContext.load()
+        try:
+            with self._mutex, closing(open_db(ctx.db_path, write=True)) as conn:
+                self._reconcile(ctx, conn)
+                if cancel_jobs:
+                    for row in store.active(conn):
+                        store.request_cancel(conn, row['id'])
+        except NotReady:
+            return
+
     def events(self):
         ctx = AppContext.load()
         try:

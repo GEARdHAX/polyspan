@@ -152,6 +152,54 @@ def test_worker_survives_sidecar_exit(job_home):
     assert_locks_released(job_home, job_id)
 
 
+def test_crashed_main_job_survives_and_reopens_through_jobs_list(job_home):
+    # The worker is detached from the sidecar. Killing the main client (stdin EOF)
+    # leaves it running; a new client recovers the finished job through jobs.list.
+    Path(job_home.home, '.polyspan-demo').touch()
+    payload = '\n'.join([
+        json.dumps({'protocol_version': 1, 'request_id': 'hello', 'method': 'hello', 'params': {}}),
+        json.dumps({'protocol_version': 1, 'request_id': 'start', 'method': 'jobs.start',
+                    'params': {'kind': 'auth.sign_in'}}),
+        '',
+    ])
+    with RunLock(job_home.lock_path):
+        crashed = subprocess.run([sys.executable, '-m', 'backend.ipc'], cwd=ROOT, input=payload,
+                                 text=True, capture_output=True, timeout=5, check=True)
+        job_id = json.loads(crashed.stdout.splitlines()[1])['result']['job_id']
+        job = JobManager().request('jobs.get', {'job_id': job_id})
+        assert job['status'] in ('queued', 'running')
+
+    manager = JobManager()
+    eventually(lambda: manager.request('jobs.get', {'job_id': job_id}),
+               lambda job: job['status'] == 'succeeded')
+    reopened_payload = '\n'.join([
+        json.dumps({'protocol_version': 1, 'request_id': 'hello', 'method': 'hello', 'params': {}}),
+        json.dumps({'protocol_version': 1, 'request_id': 'list', 'method': 'jobs.list',
+                    'params': {'limit': 10}}),
+        '',
+    ])
+    reopened = subprocess.run([sys.executable, '-m', 'backend.ipc'], cwd=ROOT, input=reopened_payload,
+                              text=True, capture_output=True, timeout=10, check=True)
+    reply = json.loads(reopened.stdout.splitlines()[1])
+    assert reply['ok']
+    recovered = next(item for item in reply['result']['jobs'] if item['id'] == job_id)
+    assert recovered['status'] == 'succeeded'
+    assert_locks_released(job_home, job_id)
+
+
+def test_shutdown_can_cancel_active_jobs_or_leave_them_for_background(job_home):
+    manager = JobManager()
+    with closing(open_db(job_home.db_path, write=True)) as conn:
+        first = store.create(conn, 'auth.sign_in', {}, None)
+    manager.shutdown(cancel_jobs=True)
+    assert manager.request('jobs.get', {'job_id': first})['status'] == 'cancelled'
+
+    with closing(open_db(job_home.db_path, write=True)) as conn:
+        second = store.create(conn, 'auth.sign_in', {}, None)
+    manager.shutdown(cancel_jobs=False)
+    assert manager.request('jobs.get', {'job_id': second})['status'] == 'queued'
+
+
 def test_heartbeat_does_not_write_to_job(job_home, monkeypatch):
     with closing(open_db(job_home.db_path, write=True)) as conn:
         job_id = store.create(conn, 'auth.sign_in', {}, None)
