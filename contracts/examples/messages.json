@@ -548,5 +548,151 @@
         ]
       }
     }
+  },
+  {
+    "name": "setup prepare database job",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-setup-db",
+      "method": "jobs.start",
+      "params": {
+        "kind": "setup.prepare_database"
+      }
+    }
+  },
+  {
+    "name": "setup prepare database rejects extra params",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-setup-db-bad",
+      "method": "jobs.start",
+      "params": {
+        "kind": "setup.prepare_database",
+        "params": {
+          "dry_run": false
+        }
+      }
+    }
+  },
+  {
+    "name": "setup import installation job",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-setup-import",
+      "method": "jobs.start",
+      "params": {
+        "kind": "setup.import_installation",
+        "params": {
+          "source": "/path/to/old-polyspan"
+        }
+      }
+    }
+  },
+  {
+    "name": "setup import installation requires source",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-setup-import-bad",
+      "method": "jobs.start",
+      "params": {
+        "kind": "setup.import_installation",
+        "params": {}
+      }
+    }
+  },
+  {
+    "name": "setup import client job",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-setup-client",
+      "method": "jobs.start",
+      "params": {
+        "kind": "setup.import_client",
+        "params": {
+          "source": "/path/to/credentials.json"
+        }
+      }
+    }
+  },
+  {
+    "name": "setup import client rejects empty source",
+    "type": "request",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "r-setup-client-bad",
+      "method": "jobs.start",
+      "params": {
+        "kind": "setup.import_client",
+        "params": {
+          "source": ""
+        }
+      }
+    }
+  },
+  {
+    "name": "setup import installation progress event",
+    "type": "event",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "event": "job.progress",
+      "job_id": 5,
+      "seq": 1,
+      "data": {
+        "id": 5,
+        "kind": "setup.import_installation",
+        "status": "running",
+        "campaign_id": null,
+        "progress": {
+          "stage": "copying the database"
+        },
+        "cancel_requested": false,
+        "error": null,
+        "created_at": "2026-01-01T00:00:00Z",
+        "started_at": "2026-01-01T00:00:00Z",
+        "finished_at": null
+      },
+      "heartbeat": false
+    }
+  },
+  {
+    "name": "setup import client finished event",
+    "type": "event",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "event": "job.finished",
+      "job_id": 6,
+      "seq": 2,
+      "data": {
+        "id": 6,
+        "kind": "setup.import_client",
+        "status": "succeeded",
+        "campaign_id": null,
+        "progress": {},
+        "cancel_requested": false,
+        "error": null,
+        "created_at": "2026-01-01T00:00:00Z",
+        "started_at": "2026-01-01T00:00:00Z",
+        "finished_at": "2026-01-01T00:00:01Z",
+        "result": {
+          "imported": true,
+          "unchanged": false,
+          "backup_path": null
+        }
+      },
+      "heartbeat": false
+    }
   }
 ]

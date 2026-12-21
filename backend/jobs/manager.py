@@ -48,6 +48,11 @@ def _start_params(params):
             fields[key] = value
         if args.get('template_id') is not None:
             fields['template_id'] = _positive(args['template_id'], 'template_id')
+    elif kind in ('setup.import_installation', 'setup.import_client'):
+        source = args.get('source')
+        if not isinstance(source, str) or not source.strip():
+            raise ValidationFailed('source must be non-empty text.')
+        fields['source'] = source
     return kind, fields, campaign_id
 
 
@@ -105,37 +110,51 @@ class JobManager:
         if not isinstance(params, dict):
             raise ValidationFailed('Job parameters must be an object.')
         ctx = AppContext.load()
-        with self._mutex, closing(open_db(ctx.db_path, write=True)) as conn:
-            self._reconcile(ctx, conn)
-            if method == 'jobs.start':
-                kind, args, campaign_id = _start_params(params)
-                if campaign_id is not None:
-                    from backend.application.campaigns import get_campaign
-                    get_campaign(conn, campaign_id)
-                job_id = store.create(conn, kind, args, campaign_id)
-                try:
-                    self._children[(ctx.db_path, job_id)] = spawn_worker(ctx, job_id)
-                except OSError as exc:
-                    store.finish(conn, job_id, 'failed', code='INTERNAL', message='Could not start the job worker.')
-                    raise AppError('Could not start the job worker.', {'job_id': job_id}) from exc
-                self._observed[(ctx.db_path, job_id)] = (None, 0)
-                return {'job_id': job_id}
-            if method == 'jobs.list':
-                limit = _positive(params.get('limit', 50), 'limit')
-                if limit > 100:
-                    raise ValidationFailed('limit cannot exceed 100.')
-                cursor = params.get('cursor')
-                if cursor is not None:
-                    _positive(cursor, 'cursor')
-                rows = store.recent(conn, limit + 1, cursor)
-                return {'jobs': [store.public(row, with_result=False) for row in rows[:limit]],
-                        'next_cursor': rows[limit - 1]['id'] if len(rows) > limit else None}
-            job_id = _positive(params.get('job_id'), 'job_id')
-            store.get(conn, job_id)
-            if method == 'jobs.cancel':
-                store.request_cancel(conn, job_id)
-                self._observed.setdefault((ctx.db_path, job_id), (None, 0))
-            return store.public(store.get(conn, job_id))
+        with self._mutex:
+            prepared_result = None
+            try:
+                conn = open_db(ctx.db_path, write=True)
+            except NotReady:
+                if method == 'jobs.start' and params.get('kind') == 'setup.prepare_database':
+                    from backend.application import setup
+
+                    prepared_result = setup.prepare_database(ctx)
+                    conn = open_db(ctx.db_path, write=True)
+                else:
+                    raise
+            with closing(conn):
+                self._reconcile(ctx, conn)
+                if method == 'jobs.start':
+                    kind, args, campaign_id = _start_params(params)
+                    if prepared_result is not None:
+                        args['_prepared_result'] = prepared_result
+                    if campaign_id is not None:
+                        from backend.application.campaigns import get_campaign
+                        get_campaign(conn, campaign_id)
+                    job_id = store.create(conn, kind, args, campaign_id)
+                    try:
+                        self._children[(ctx.db_path, job_id)] = spawn_worker(ctx, job_id)
+                    except OSError as exc:
+                        store.finish(conn, job_id, 'failed', code='INTERNAL', message='Could not start the job worker.')
+                        raise AppError('Could not start the job worker.', {'job_id': job_id}) from exc
+                    self._observed[(ctx.db_path, job_id)] = (None, 0)
+                    return {'job_id': job_id}
+                if method == 'jobs.list':
+                    limit = _positive(params.get('limit', 50), 'limit')
+                    if limit > 100:
+                        raise ValidationFailed('limit cannot exceed 100.')
+                    cursor = params.get('cursor')
+                    if cursor is not None:
+                        _positive(cursor, 'cursor')
+                    rows = store.recent(conn, limit + 1, cursor)
+                    return {'jobs': [store.public(row, with_result=False) for row in rows[:limit]],
+                            'next_cursor': rows[limit - 1]['id'] if len(rows) > limit else None}
+                job_id = _positive(params.get('job_id'), 'job_id')
+                store.get(conn, job_id)
+                if method == 'jobs.cancel':
+                    store.request_cancel(conn, job_id)
+                    self._observed.setdefault((ctx.db_path, job_id), (None, 0))
+                return store.public(store.get(conn, job_id))
 
     def shutdown(self, *, cancel_jobs=True):
         """Cooperatively cancel active jobs when asked before the sidecar exits."""
