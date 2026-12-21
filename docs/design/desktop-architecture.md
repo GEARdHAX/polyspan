@@ -191,9 +191,11 @@ that Python computed.
   against it, never against the working directory. `services/logger.py` must stop creating `logs/` at import.
 - **Configuration.** The env file stays the source for the safety locks. Other settings (tracking options, limits)
   can later move to a settings table, and are changed only through validated operations.
-- **Moving an existing installation.** An explicit "import existing data" job copies the env file, database,
-  templates and `tab_mapping.json` into the data folder, runs `db migrate` (which backs up first) and **never deletes
-  the originals**. Without it the app starts empty.
+- **Moving an existing installation.** An explicit "import existing data" job copies `credentials.json`, `token.json`,
+  `tab_mapping.json`, `logs/tracking.json`, templates, PDF assets and the database into the data folder, upgrades a
+  copied database (which backs up first), skips existing files without overwriting, sets an empty database aside rather
+  than deleting it, and **never deletes or changes the originals**. It deliberately does **not** copy `.env`, so the
+  user stays the only one who can open the safety locks. Without it the app starts empty.
 - **Scheduled tasks** (`scripts/install_*.ps1`) gain a parameter for the packaged executable and keep their
   "plan only unless `-Install`" behaviour.
 

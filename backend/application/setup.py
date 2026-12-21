@@ -11,6 +11,7 @@ import os
 import shutil
 import sqlite3
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from backend.application.context import AppContext
@@ -87,17 +88,27 @@ def _run_lock(ctx: AppContext):
     return lock
 
 
-def prepare_database(ctx: AppContext) -> dict[str, Any]:
+def prepare_database(ctx: AppContext, *, acquire_lock: bool = True) -> dict[str, Any]:
     """Create the database, or upgrade it (an existing database is backed up first)."""
-    lock = _run_lock(ctx)
+    lock = _run_lock(ctx) if acquire_lock else None
     try:
         report = migrate(ctx.db_path)
     except MigrationError as exc:
         raise AppError(f'The database was not changed: {exc}') from exc
     finally:
-        lock.release()
+        if lock is not None:
+            lock.release()
     return {'from_version': report.from_version, 'to_version': report.to_version, 'applied': list(report.applied),
             'backup_path': report.backup_path}
+
+
+def _backup_path(dest: str) -> str:
+    candidate = f'{dest}.bak-{_stamp()}'
+    n = 1
+    while os.path.exists(candidate):
+        n += 1
+        candidate = f'{dest}.bak-{_stamp()}-{n}'
+    return candidate
 
 
 def import_client(ctx: AppContext, source: str) -> dict[str, Any]:
@@ -108,8 +119,11 @@ def import_client(ctx: AppContext, source: str) -> dict[str, Any]:
         raise NotFound('That file does not exist.')
     if os.path.getsize(source) > MAX_CLIENT_FILE_BYTES:
         raise ValidationFailed('That file is too large to be a Google OAuth client file.')
-    with open(source, encoding='utf-8') as f:
-        text = f.read()
+    try:
+        with open(source, encoding='utf-8') as f:
+            text = f.read()
+    except UnicodeDecodeError as exc:
+        raise ValidationFailed('This is not a usable OAuth client file: the file is not valid UTF-8 text.') from exc
     problems = check_client_json(text)
     if problems:
         raise ValidationFailed('This is not a usable OAuth client file: ' + problems[0], {'problems': problems})
@@ -120,12 +134,20 @@ def import_client(ctx: AppContext, source: str) -> dict[str, Any]:
         with open(dest, encoding='utf-8') as f:
             if f.read() == text:
                 return {'imported': True, 'unchanged': True, 'backup_path': None}
-        backup = f'{dest}.bak-{_stamp()}'
+        backup = _backup_path(dest)
         os.replace(dest, backup)
     tmp = dest + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        f.write(text)
-    os.replace(tmp, dest)
+    try:
+        with open(tmp, 'w', encoding='utf-8') as f:
+            f.write(text)
+        os.replace(tmp, dest)
+    except BaseException:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        raise
     return {'imported': True, 'unchanged': False, 'backup_path': backup}
 
 
@@ -186,8 +208,8 @@ def _db_is_empty(path: str) -> bool:
         conn.close()
 
 
-def import_installation(ctx: AppContext, source: str, progress: Callable[[dict], None] = lambda _: None
-                        ) -> dict[str, Any]:
+def import_installation(ctx: AppContext, source: str, progress: Callable[[dict], None] = lambda _: None,
+                        *, acquire_lock: bool = True) -> dict[str, Any]:
     """Copy an existing Polyspan folder's data into the home. Never deletes or changes anything in `source`, never
     overwrites a file in the home (an EMPTY database made by "Prepare database" is set aside, not deleted), and never
     copies `.env`."""
@@ -199,8 +221,9 @@ def import_installation(ctx: AppContext, source: str, progress: Callable[[dict],
     copied: list[str] = []
     skipped: list[dict[str, str]] = []
     notes: list[str] = []
-    lock = _run_lock(ctx)
+    lock = _run_lock(ctx) if acquire_lock else None
     try:
+        progress({'stage': 'copying files'})
         for rel in FILES:
             _copy_file(os.path.join(source, rel), ctx.path(rel), rel, copied, skipped)
         for folder, suffix in (('templates', '.txt'), ('assets', '.pdf')):
@@ -222,7 +245,10 @@ def import_installation(ctx: AppContext, source: str, progress: Callable[[dict],
                     os.replace(dest_db, aside)
                     notes.append(f'The empty database that was there was kept as {os.path.basename(aside)}.')
                 os.makedirs(os.path.dirname(dest_db), exist_ok=True)
-                src = sqlite3.connect(f'file:{src_db}?mode=ro', uri=True)
+                src_uri = Path(src_db).resolve().as_uri() + '?mode=ro'
+                if not os.path.exists(src_db + '-wal'):
+                    src_uri += '&immutable=1'
+                src = sqlite3.connect(src_uri, uri=True)
                 dst = sqlite3.connect(dest_db)
                 try:
                     src.backup(dst)   # consistent copy even if the old installation is running
@@ -233,13 +259,14 @@ def import_installation(ctx: AppContext, source: str, progress: Callable[[dict],
         if os.path.isfile(os.path.join(source, '.env')):
             notes.append('Your .env file was NOT copied: the safety switches and other settings are yours to set. '
                          f'Copy the lines you need into {ctx.env_file} yourself.')
+        if 'data/tracking.db' in copied:
+            progress({'stage': 'upgrading the copied database'})
+            report = prepare_database(ctx, acquire_lock=False)
+            if report['backup_path']:
+                notes.append(f'The copied database was upgraded; its pre-upgrade copy is {report["backup_path"]}.')
     finally:
-        lock.release()
-    if 'data/tracking.db' in copied:
-        progress({'stage': 'upgrading the copied database'})
-        report = prepare_database(ctx)
-        if report['backup_path']:
-            notes.append(f'The copied database was upgraded; its pre-upgrade copy is {report["backup_path"]}.')
+        if lock is not None:
+            lock.release()
     notes.append('Nothing in the original folder was changed or deleted. Use only ONE folder from now on: set '
                  f'POLYSPAN_HOME={ctx.home} for the command line and scheduled tasks too.')
     return {'source': source, 'home': ctx.home, 'copied': copied, 'skipped': skipped, 'notes': notes}
