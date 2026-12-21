@@ -24,6 +24,8 @@ export type ProtocolSuccess = { "protocol_version": ProtocolVersion; "request_id
 export type ProtocolFailure = { "protocol_version": ProtocolVersion; "request_id": string | null; "ok": false; "error": ProtocolError; };
 export type ScheduleStatusParams = Record<string, never>;
 export type ScheduleStatusResult = { "available": boolean; "reason": "not_windows" | "schtasks_missing" | null; "tasks": Array<{ "id": "refresh" | "tracker"; "name": string; "found": boolean; "last_run": string | null; "last_result": number | null; }>; };
+export type ShutdownParams = { "cancel_jobs"?: boolean; };
+export type ShutdownResult = Record<string, never>;
 export type StatusParams = Record<string, never>;
 export type StatusResult = { "database": { "exists": boolean; "current": number; "latest": number; "pending": Array<string>; }; "database_path": string; };
 export type TemplatesGetParams = { "id": number; };
@@ -40,6 +42,7 @@ export interface Methods {
   "jobs.start": { params: JobsStartParams; result: JobsStartResult; };
   "ping": { params: PingParams; result: PingResult; };
   "schedule.status": { params: ScheduleStatusParams; result: ScheduleStatusResult; };
+  "shutdown": { params: ShutdownParams; result: ShutdownResult; };
   "status": { params: StatusParams; result: StatusResult; };
   "templates.get": { params: TemplatesGetParams; result: TemplatesGetResult; };
   "templates.list": { params: TemplatesListParams; result: TemplatesListResult; };
@@ -1111,6 +1114,28 @@ export const schemas = {
           "reason",
           "tasks"
         ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "shutdown.schema.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "shutdown.schema.json",
+    "$defs": {
+      "params": {
+        "type": "object",
+        "properties": {
+          "cancel_jobs": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {},
+        "required": [],
         "additionalProperties": false
       }
     }

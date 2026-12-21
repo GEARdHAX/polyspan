@@ -37,14 +37,28 @@ On Linux, run the longer check with
 `./node_modules/.bin/electron --ozone-platform=headless tests/benchmark.cjs --idle-sample`
 after building. A null Python sample means memory was unavailable.
 
-## Read boundary
+## Read boundary and life cycle
 
 The UI uses a frozen bridge with two calls. The main process verifies the originating
 window, main frame and exact page, validates each message and checks correlated replies.
-The first request starts one hidden `python -B -m backend.ipc --read-only` child and waits for
-`hello`. The child skips job management and accepts only the handshake, `app.status` and
-`templates.list`. Reopening a view or refreshing it retries a disconnected session.
-The existing CLI and job IPC mode remain available independently.
+The first request starts one hidden `python -B -m backend.ipc` child and waits for `hello`.
+The UI still uses only the read-only `app.status` and `templates.list` methods. Reopening a
+view or refreshing it retries a disconnected session.
+
+The sidecar starts lazily. After a request finishes, one five-minute idle timer is armed and
+is cleared when the next request starts. When the timer fires and `jobs.list` reports no
+queued or running job, the main process sends `shutdown` and closes the sidecar. The next
+request starts a new sidecar. An idle shutdown is intentional and does not increase the crash
+restart back-off (1 s, 2 s, 4 s, with at most five tries). The timer and back-off are covered
+by fake-clock tests in `tests/lifecycle.test.ts`.
+
+Closing the window does not stop a running job or its detached worker. The app stays alive
+while a job is active and exits after the job finishes. An explicit Quit with no active job
+shuts the sidecar down cleanly. With an active job, Quit asks the user (D-7) to let the job
+finish in the background or stop it at the next safe point. The worker keeps the existing
+RunLock, safety locks, and duplicate-send rules; an interrupted send still becomes `uncertain`
+and is never retried automatically. A restarted app can recover completed or active jobs
+through `jobs.list`.
 
 Status displays the settings file location and two lock flags. The desktop cannot modify them.
 Templates uses a zero-based offset cursor, 50 rows per page and literal substring matching in
@@ -90,7 +104,6 @@ Electron working sets in KiB for run 2, captured open and 500 ms after hiding th
 | Renderer | 121780 | 119652 |
 
 A separate headless Linux idle run measured the Python sidecar at 14,564 KiB RSS with
-the window open, hidden and after six minutes hidden. Five processes remained in the
-sample at six minutes: the Electron browser, GPU process, utility process, renderer and
-Python sidecar. The shell has no tray or idle timer. Windows timings and physical
-display paint remain unmeasured.
+the window open and hidden before the idle timer was added. The sidecar now has a
+five-minute idle timer; after six idle minutes no Python sidecar should remain. The shell
+still has no tray (D6b). Windows timings and physical display paint remain unmeasured.

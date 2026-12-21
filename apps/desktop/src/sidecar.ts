@@ -1,23 +1,30 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { isRequest, isResponse } from "../../../contracts/validate.ts";
+import { isEvent, isRequest, isResponse } from "../../../contracts/validate.ts";
+import { SidecarLifecycle, type Clock, type WorkerClient } from "./lifecycle.ts";
 
 export const operations = ["app.status", "templates.list"] as const;
-type Method = typeof operations[number] | "hello";
+type ReadMethod = typeof operations[number];
+type Method = ReadMethod | "hello" | "jobs.list" | "shutdown";
 
-function request(method: Method, params: unknown) {
+function buildRequest(method: Method, params: unknown) {
   const message = { protocol_version: 1, request_id: randomUUID(), method, params };
   if (!isRequest(message)) throw Error("Invalid request");
   return message;
 }
 
-function connect(root: string) {
-  const child = spawn("python", ["-B", "-m", "backend.ipc", "--read-only"], {
+function connect(root: string, options: { readOnly: boolean }): WorkerClient {
+  const args = ["-B", "-m", "backend.ipc"];
+  if (options.readOnly) args.push("--read-only");
+  const child = spawn("python", args, {
     cwd: root, windowsHide: true, shell: false, stdio: ["pipe", "pipe", "ignore"],
   });
   const pending = new Map<string, { receive: (value: unknown) => void; fail: () => void }>();
+  const exitListeners = new Set<() => void>();
+  const eventListeners = new Set<(event: unknown) => void>();
   let closed = false;
   let buffer = Buffer.alloc(0);
+  let ready: Promise<unknown>;
 
   function close() {
     if (closed) return;
@@ -26,6 +33,7 @@ function connect(root: string) {
     pending.clear();
     child.stdin.end();
     child.kill();
+    for (const listener of exitListeners) listener();
   }
   child.on("error", close).on("exit", close);
   child.stdin.on("error", close);
@@ -42,6 +50,10 @@ function connect(root: string) {
       try {
         const reply = JSON.parse(buffer.subarray(0, length).toString("utf8"));
         buffer = buffer.subarray(end + 1);
+        if (isEvent(reply)) {
+          for (const listener of eventListeners) listener(reply);
+          continue;
+        }
         const entry = pending.get(reply.request_id);
         if (!entry) return close();
         pending.delete(reply.request_id);
@@ -52,7 +64,7 @@ function connect(root: string) {
     }
   });
 
-  function send(message: ReturnType<typeof request>) {
+  function send(message: ReturnType<typeof buildRequest>) {
     return new Promise<unknown>((resolve, reject) => {
       if (closed || pending.size >= 16) return reject(Error("Unavailable"));
       const timer = setTimeout(close, 15000);
@@ -68,21 +80,82 @@ function connect(root: string) {
       child.stdin.write(JSON.stringify(message) + "\n");
     });
   }
-  const ready = send(request("hello", {})).catch(error => { close(); throw error; });
-  return { send, ready, close, get closed() { return closed; } };
+
+  async function call(method: Method, params: unknown) {
+    const message = buildRequest(method, params);
+    await ready;
+    return send(message);
+  }
+
+  const hello = buildRequest("hello", {});
+  ready = send(hello).catch(error => { close(); throw error; });
+
+  return {
+    get closed() { return closed; },
+    request: call,
+    async shutdown(cancelJobs: boolean) {
+      await call("shutdown", { cancel_jobs: cancelJobs });
+    },
+    close,
+    onExit(listener) { exitListeners.add(listener); },
+    onEvent(listener) { eventListeners.add(listener); },
+  };
 }
 
-export function sidecar(root: string) {
-  let client: ReturnType<typeof connect> | undefined;
-  return {
-    async read(method: typeof operations[number], params: unknown) {
-      if (!operations.includes(method)) throw Error("Unknown operation");
-      const message = request(method, params);
-      if (!client || client.closed) client = connect(root);
-      const active = client;
-      await active.ready;
-      return active.send(message);
+export interface SidecarOptions {
+  readOnly?: boolean;
+  clock?: Clock;
+  idleTimeoutMs?: number;
+  onUnexpectedExit?: (attempt: number, delayMs: number) => void;
+  onIdleShutdown?: () => void;
+  onEvent?: (event: unknown) => void;
+}
+
+function hasActive(jobs: unknown): boolean {
+  const list = (jobs as { jobs?: Array<{ status?: string }> })?.jobs ?? [];
+  return list.some(job => job.status === "queued" || job.status === "running");
+}
+
+export function sidecar(root: string, options: SidecarOptions = {}) {
+  const readOnly = options.readOnly ?? false;
+  const lifecycle = new SidecarLifecycle({
+    connect: () => connect(root, { readOnly }),
+    hasActiveJob: async client => {
+      try {
+        return hasActive(await client.request("jobs.list", { limit: 100 }));
+      } catch {
+        return false;
+      }
     },
-    close() { client?.close(); },
+    clock: options.clock,
+    idleTimeoutMs: options.idleTimeoutMs,
+    onUnexpectedExit: options.onUnexpectedExit,
+    onIdleShutdown: options.onIdleShutdown,
+    onEvent: options.onEvent,
+  });
+
+  return {
+    async read(method: ReadMethod, params: unknown) {
+      if (!operations.includes(method)) throw Error("Unknown operation");
+      const message = buildRequest(method, params);
+      return lifecycle.request(message.method, message.params);
+    },
+    async listJobs(params: unknown = {}) {
+      const message = buildRequest("jobs.list", params);
+      return lifecycle.request(message.method, message.params);
+    },
+    async hasActiveJob() {
+      if (!lifecycle.connected) return false;
+      try {
+        return hasActive(await this.listJobs({ limit: 100 }));
+      } catch {
+        return false;
+      }
+    },
+    shutdown(cancelJobs = true) { return lifecycle.shutdown(cancelJobs); },
+    close() { lifecycle.close(); },
+    get stats() {
+      return { crashAttempts: lifecycle.crashAttempts, idleShutdowns: lifecycle.idleShutdowns };
+    },
   };
 }

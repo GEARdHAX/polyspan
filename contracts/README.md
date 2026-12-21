@@ -20,6 +20,10 @@ request has a null response ID. Events carry the version but have no request ID.
 Public error messages come only from the schema catalog. Provider or application exception text is never forwarded
 as an IPC error. Existing internal job states are preserved, including the interrupted status.
 
+`shutdown` accepts an optional `cancel_jobs` boolean (default true). It asks queued or running
+jobs to stop at the next safe point when true, replies with an empty result, and exits after
+the reply. When false, active workers are left to finish in the background.
+
 `jobs.list` defaults to 50 jobs, accepts a maximum of 100, and returns `next_cursor`, which is null at the end.
 Send via `jobs.start` with kind `campaign.send` only after planning. The nested params require the campaign ID,
 completed plan job ID, plan token, and confirmed count. The Python worker checks these against the stored plan and

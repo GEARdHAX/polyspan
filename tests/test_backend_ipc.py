@@ -79,6 +79,16 @@ def test_oversized_line_is_discarded_and_service_continues(tmp_path):
     assert rejected["request_id"] is None
 
 
+def test_shutdown_replies_then_exits_without_processing_more_requests(tmp_path):
+    process = run_ipc(tmp_path, request("hello") + request("shutdown") + request("ping"))
+    assert process.returncode == 0
+    output = responses(process.stdout)
+    assert len(output) == 2
+    hello, shutdown = output
+    assert hello["ok"]
+    assert shutdown["ok"] and shutdown["result"] == {}
+
+
 def test_legacy_print_cannot_corrupt_protocol_stdout(tmp_path):
     script = """
 import io
