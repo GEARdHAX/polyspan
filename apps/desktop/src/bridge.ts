@@ -1,17 +1,45 @@
-import type { AppStatusResult, TemplatesListParams, TemplatesListResult } from "../../../contracts/ipc.generated.ts";
+import type {
+  AppStatusResult,
+  Event,
+  JobsGetParams,
+  JobsGetResult,
+  JobsListParams,
+  JobsListResult,
+  JobsStartResult,
+  TemplatesListParams,
+  TemplatesListResult,
+} from "../../../contracts/ipc.generated.ts";
+
+export type ImportInstallationStartResult =
+  | { cancelled: true }
+  | { cancelled: false; job_id: number };
 
 export interface Desktop {
   status(): Promise<AppStatusResult>;
   listTemplates(params: TemplatesListParams): Promise<TemplatesListResult>;
+  prepareDatabase(): Promise<JobsStartResult>;
+  importInstallation(): Promise<ImportInstallationStartResult>;
+  getJob(params: JobsGetParams): Promise<JobsGetResult>;
+  listJobs(params?: JobsListParams): Promise<JobsListResult>;
+  onJobEvent(listener: (event: Event) => void): () => void;
 }
 
 declare global {
   interface Window { readonly polyspan: Desktop }
 }
 
-export function bridge(invoke: (channel: string, params: unknown) => Promise<unknown>): Desktop {
+export function bridge(
+  invoke: (channel: string, params: unknown) => Promise<unknown>,
+  subscribe: (channel: string, listener: (event: unknown) => void) => () => void = () => () => {},
+): Desktop {
   return Object.freeze({
     status: () => invoke("app.status", {}) as Promise<AppStatusResult>,
     listTemplates: (params: TemplatesListParams) => invoke("templates.list", params) as Promise<TemplatesListResult>,
+    prepareDatabase: () => invoke("setup.prepare_database", {}) as Promise<JobsStartResult>,
+    importInstallation: () => invoke("setup.import_installation", {}) as Promise<ImportInstallationStartResult>,
+    getJob: (params: JobsGetParams) => invoke("jobs.get", params) as Promise<JobsGetResult>,
+    listJobs: (params: JobsListParams = {}) => invoke("jobs.list", params) as Promise<JobsListResult>,
+    onJobEvent: (listener: (event: Event) => void) =>
+      subscribe("job.event", event => listener(event as Event)),
   });
 }

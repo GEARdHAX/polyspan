@@ -1,13 +1,19 @@
 import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isEvent } from "../../../contracts/validate.ts";
 import { ownsFrame } from "./origin.ts";
 import { resolveQuit, windowCloseAction } from "./quit.ts";
-import { operations, sidecar } from "./sidecar.ts";
+import { operations, sidecar, SidecarError } from "./sidecar.ts";
 
 const page = pathToFileURL(join(__dirname, "ui", "index.html")).href;
 const service = sidecar(resolve(__dirname, "../../.."), {
   onEvent: event => {
+    if (isEvent(event)) {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send("job.event", event);
+      }
+    }
     const jobEvent = event as { event?: string } | null;
     if (jobEvent?.event === "job.finished" && BrowserWindow.getAllWindows().length === 0) {
       app.quit();
@@ -18,6 +24,11 @@ const service = sidecar(resolve(__dirname, "../../.."), {
     else console.error(`The Python sidecar stopped. Retrying in ${delayMs} ms (attempt ${attempt}).`);
   },
 });
+
+function publicFailure(error: unknown): Error {
+  if (error instanceof SidecarError) return Error(error.code);
+  return Error("Data unavailable");
+}
 app.enableSandbox();
 
 let readyToQuit = false;
@@ -95,11 +106,53 @@ function createWindow() {
       if (!ownsFrame(view, event, page) || args.length !== 1) throw Error("Request denied");
       try {
         return await service.read(method, args[0]);
-      } catch {
-        throw Error("Data unavailable");
+      } catch (error) {
+        throw publicFailure(error);
       }
     });
   }
+  ipcMain.removeHandler("setup.prepare_database");
+  ipcMain.handle("setup.prepare_database", async (event, ...args: unknown[]) => {
+    if (!ownsFrame(view, event, page) || args.length !== 1) throw Error("Request denied");
+    try {
+      return await service.startJob("setup.prepare_database", {});
+    } catch (error) {
+      throw publicFailure(error);
+    }
+  });
+  ipcMain.removeHandler("setup.import_installation");
+  ipcMain.handle("setup.import_installation", async (event, ...args: unknown[]) => {
+    if (!ownsFrame(view, event, page) || args.length !== 1) throw Error("Request denied");
+    const picked = await dialog.showOpenDialog(window, {
+      title: "Choose an existing Polyspan folder",
+      properties: ["openDirectory"],
+    });
+    if (picked.canceled || !picked.filePaths[0]) return { cancelled: true };
+    try {
+      const started = await service.startJob("setup.import_installation", { source: picked.filePaths[0] });
+      return { cancelled: false, ...(started as { job_id: number }) };
+    } catch (error) {
+      throw publicFailure(error);
+    }
+  });
+  ipcMain.removeHandler("jobs.get");
+  ipcMain.handle("jobs.get", async (event, ...args: unknown[]) => {
+    if (!ownsFrame(view, event, page) || args.length !== 1) throw Error("Request denied");
+    try {
+      return await service.getJob(args[0]);
+    } catch (error) {
+      throw publicFailure(error);
+    }
+  });
+  ipcMain.removeHandler("jobs.list");
+  ipcMain.handle("jobs.list", async (event, ...args: unknown[]) => {
+    if (!ownsFrame(view, event, page) || args.length !== 1) throw Error("Request denied");
+    try {
+      return await service.listJobs(args[0]);
+    } catch (error) {
+      throw publicFailure(error);
+    }
+  });
   return window;
 }
 

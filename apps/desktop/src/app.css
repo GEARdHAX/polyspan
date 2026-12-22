@@ -499,3 +499,101 @@ tbody tr:hover {
     background: var(--color-paper-deep);
   }
 }
+
+/* Set-up guided list */
+.setup-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.step-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--color-paper-deep);
+}
+
+.step-header h2 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.step-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border: 2px solid var(--color-ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  color: var(--color-ink);
+  background: var(--color-paper-deep);
+  white-space: nowrap;
+}
+
+.step-done {
+  background: var(--color-lime);
+}
+
+.step-running {
+  background: var(--color-lavender);
+}
+
+.step-blocked {
+  background: #FFE0A6;
+}
+
+.step-error {
+  background: #FFD6D6;
+}
+
+.setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.step-reason,
+.step-note {
+  margin: 14px 0 0;
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+.step-panel {
+  margin-top: 18px;
+  padding: 16px;
+  border: var(--border);
+  background: var(--color-paper);
+}
+
+.step-panel-error {
+  background: #FFF1F1;
+}
+
+.step-panel h3,
+.step-panel h4 {
+  margin: 12px 0 8px;
+}
+
+.step-panel h3:first-child,
+.step-panel h4:first-child {
+  margin-top: 0;
+}
+
+.step-panel ul {
+  margin: 6px 0 12px;
+  padding-left: 20px;
+}
+
+.safety-note {
+  margin-top: 18px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
