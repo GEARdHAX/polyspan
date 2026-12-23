@@ -4,8 +4,18 @@ import { isEvent, isRequest, isResponse } from "../../../contracts/validate.ts";
 import { SidecarLifecycle, type Clock, type WorkerClient } from "./lifecycle.ts";
 
 export const operations = ["app.status", "templates.list"] as const;
+export const setupJobKinds = ["setup.prepare_database", "setup.import_installation"] as const;
 type ReadMethod = typeof operations[number];
-type Method = ReadMethod | "hello" | "jobs.list" | "shutdown";
+type SetupJobKind = typeof setupJobKinds[number];
+type Method = ReadMethod | "hello" | "jobs.start" | "jobs.get" | "jobs.list" | "shutdown";
+
+export class SidecarError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
 
 function buildRequest(method: Method, params: unknown) {
   const message = { protocol_version: 1, request_id: randomUUID(), method, params };
@@ -73,7 +83,10 @@ function connect(root: string, options: { readOnly: boolean }): WorkerClient {
         fail,
         receive(value) {
           clearTimeout(timer);
-          if (!isResponse(message.method, value) || !value.ok) return fail();
+          if (!isResponse(message.method, value)) return fail();
+          if (!value.ok) {
+            return reject(new SidecarError(value.error.code, value.error.message));
+          }
           resolve(value.result);
         },
       });
@@ -138,6 +151,15 @@ export function sidecar(root: string, options: SidecarOptions = {}) {
     async read(method: ReadMethod, params: unknown) {
       if (!operations.includes(method)) throw Error("Unknown operation");
       const message = buildRequest(method, params);
+      return lifecycle.request(message.method, message.params);
+    },
+    async startJob(kind: SetupJobKind, params: Record<string, unknown> = {}) {
+      if (!setupJobKinds.includes(kind)) throw Error("Unknown operation");
+      const message = buildRequest("jobs.start", { kind, params });
+      return lifecycle.request(message.method, message.params);
+    },
+    async getJob(params: unknown) {
+      const message = buildRequest("jobs.get", params);
       return lifecycle.request(message.method, message.params);
     },
     async listJobs(params: unknown = {}) {

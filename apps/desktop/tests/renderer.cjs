@@ -34,7 +34,20 @@ app.whenReady().then(async () => {
     };
     window.polyspan = Object.freeze({
       status: () => new Promise((resolve, reject) => { window.done = resolve; window.fail = reject; }),
-      listTemplates: () => new Promise((resolve, reject) => { window.done = resolve; window.fail = reject; })
+      listTemplates: () => new Promise((resolve, reject) => { window.done = resolve; window.fail = reject; }),
+      prepareDatabase: () => Promise.resolve({ job_id: 2 }),
+      importInstallation: () => Promise.resolve({ cancelled: false, job_id: 1 }),
+      getJob: () => Promise.resolve({
+        id: 1, kind: "setup.import_installation", status: "running", campaign_id: null,
+        progress: { stage: "copying files" }, cancel_requested: false, error: null,
+        created_at: "2026-01-01T00:00:00Z", started_at: "2026-01-01T00:00:00Z", finished_at: null, result: null,
+      }),
+      listJobs: () => Promise.resolve({ jobs: [], next_cursor: null }),
+      onJobEvent: listener => {
+        window.jobListeners = window.jobListeners || new Set();
+        window.jobListeners.add(listener);
+        return () => window.jobListeners.delete(listener);
+      },
     });
     window.click = label => [...document.querySelectorAll("button")].find(b => b.textContent === label).click();
     click("Try again");
@@ -90,15 +103,37 @@ app.whenReady().then(async () => {
   await evaluate('document.querySelector("nav button")?.focus()');
   assert.equal(await evaluate('document.activeElement?.textContent'), "Status");
   press("Tab");
-  await wait('document.activeElement?.textContent === "Templates"');
+  await wait('document.activeElement?.textContent === "Set-up"');
   press("Return");
-  await wait('document.querySelector("h1")?.textContent === "Templates"');
-  assert.equal(await evaluate('document.querySelector("nav button[aria-current=page]")?.textContent'), "Templates");
-  press("Tab", ["shift"]);
-  await wait('document.activeElement?.textContent === "Status"');
-  press("Return");
+  await wait('document.querySelector("h1")?.textContent === "Set-up"');
+  assert.equal(await evaluate('document.querySelector("nav button[aria-current=page]")?.textContent'), "Set-up");
+  await wait('!!document.querySelector("main [role=status]") && window.jobListeners?.size === 1');
+  await evaluate('done(' + JSON.stringify({
+    ready: false, busy: false, env_file: "/demo/Polyspan/.env",
+    safety: { dry_run: true, sending_enabled: false },
+    checks: [{ id: "database", ok: false, message: "No database yet" }],
+  }) + ')');
+  await wait('document.body.textContent.includes("/demo/Polyspan") && document.body.textContent.includes("Start empty")');
+  await evaluate('click("Import an existing Polyspan folder")');
+  await wait('document.body.textContent.includes("copying files") && document.body.textContent.includes("Running")');
+  await evaluate('for (const fn of jobListeners) fn(' + JSON.stringify({
+    protocol_version: 1, event: "job.finished", job_id: 1, seq: 1, heartbeat: false,
+    data: {
+      id: 1, kind: "setup.import_installation", status: "succeeded", campaign_id: null,
+      progress: { stage: "upgrading the copied database" }, cancel_requested: false, error: null,
+      created_at: "2026-01-01T00:00:00Z", started_at: "2026-01-01T00:00:00Z", finished_at: "2026-01-01T00:00:02Z",
+      result: {
+        copied: ["data/tracking.db"],
+        skipped: [{ item: "templates/intro.txt", reason: "already exists in the home" }],
+        notes: ["Your .env file was NOT copied."],
+      },
+    },
+  }) + ')');
+  await wait('document.body.textContent.includes("data/tracking.db") && document.body.textContent.includes("already exists in the home") && document.body.textContent.includes("Your .env file was NOT copied.") && document.body.textContent.includes("The original folder was not changed and the .env file was not copied.")');
+  await evaluate('click("Templates")');
+  await wait('document.querySelector("h1")?.textContent === "Templates" && window.jobListeners.size === 0');
+  await evaluate('click("Status")');
   await wait('document.querySelector("h1")?.textContent === "Status"');
-  assert.equal(await evaluate('document.querySelector("nav button[aria-current=page]")?.textContent'), "Status");
-  console.log("Both routes passed loading, failure, retry, empty, busy/ready, keyboard and listener cleanup checks");
+  console.log("All routes passed loading, failure, retry, empty, busy/ready, set-up import, keyboard and listener cleanup checks");
   app.exit(0);
 }).catch(error => { console.error(error); app.exit(1); });

@@ -4,6 +4,7 @@ import "./app.css";
 
 const screens = {
   Status: lazy(() => import("./Status.tsx")),
+  "Set-up": lazy(() => import("./Setup.tsx")),
   Templates: lazy(() => import("./Templates.tsx")),
 };
 
@@ -14,7 +15,7 @@ function App() {
     <aside>
       <strong className="brand"><img src="./assets/polyspan-logo.png" alt="Polyspan" /></strong>
       <nav aria-label="Workspace">
-        {(["Status", "Templates"] as const).map(name =>
+        {(["Status", "Set-up", "Templates"] as const).map(name =>
           <button key={name} aria-current={name === route ? "page" : undefined}
             onClick={() => select(name)}>{name}</button>)}
       </nav>
