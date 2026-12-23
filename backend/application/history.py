@@ -13,8 +13,8 @@ from typing import Any, Iterable, Optional
 from backend.application.db import dumps, loads, now_iso
 from services.outreach_service import EMAIL_RE
 
-SUPPRESSED = {'SKIP_REPLIED_ELSEWHERE', 'SKIP_BOUNCED_ELSEWHERE', 'FLAG_BOUNCED', 'SKIP_RESPONDED', 'SKIP_UNSUBSCRIBED',
-              'SKIP_DO_NOT_TRACK', 'SKIP_NO_RECIPIENT'}
+SUPPRESSED = {'SKIP_REPLIED_ELSEWHERE', 'SKIP_BOUNCED_ELSEWHERE', 'SKIP_SUPPRESSED_ELSEWHERE', 'FLAG_BOUNCED',
+              'SKIP_RESPONDED', 'SKIP_UNSUBSCRIBED', 'SKIP_DO_NOT_TRACK', 'SKIP_NO_RECIPIENT'}
 FINAL = {'sent', 'uncertain'}   # a later "skipped" never overwrites these on a campaign recipient
 
 
