@@ -74,6 +74,7 @@ def test_database_reads_are_paged_and_filtered(tmp_path):
         ('templates.list', {'search': '%'}),
     )
     assert first['result']['items'][0]['name'] == 'Bravo'
+    assert first['result']['items'][0]['id'] == 3
     assert first['result']['total'] == 2 and first['result']['next_cursor'] == 1
     assert second['result']['items'][0]['name'] == 'Zulu' and second['result']['next_cursor'] is None
     assert literal['result']['total'] == 1

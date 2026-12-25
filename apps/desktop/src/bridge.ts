@@ -6,6 +6,8 @@ import type {
   JobsListParams,
   JobsListResult,
   JobsStartResult,
+  TemplatesGetParams,
+  TemplatesGetResult,
   TemplatesListParams,
   TemplatesListResult,
 } from "../../../contracts/ipc.generated.ts";
@@ -17,6 +19,7 @@ export type ImportInstallationStartResult =
 export interface Desktop {
   status(): Promise<AppStatusResult>;
   listTemplates(params: TemplatesListParams): Promise<TemplatesListResult>;
+  getTemplate(params: TemplatesGetParams): Promise<TemplatesGetResult>;
   prepareDatabase(): Promise<JobsStartResult>;
   importInstallation(): Promise<ImportInstallationStartResult>;
   getJob(params: JobsGetParams): Promise<JobsGetResult>;
@@ -35,6 +38,7 @@ export function bridge(
   return Object.freeze({
     status: () => invoke("app.status", {}) as Promise<AppStatusResult>,
     listTemplates: (params: TemplatesListParams) => invoke("templates.list", params) as Promise<TemplatesListResult>,
+    getTemplate: (params: TemplatesGetParams) => invoke("templates.get", params) as Promise<TemplatesGetResult>,
     prepareDatabase: () => invoke("setup.prepare_database", {}) as Promise<JobsStartResult>,
     importInstallation: () => invoke("setup.import_installation", {}) as Promise<ImportInstallationStartResult>,
     getJob: (params: JobsGetParams) => invoke("jobs.get", params) as Promise<JobsGetResult>,

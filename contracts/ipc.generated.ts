@@ -31,7 +31,7 @@ export type StatusResult = { "database": { "exists": boolean; "current": number;
 export type TemplatesGetParams = { "id": number; };
 export type TemplatesGetResult = { "id": number; "name": string; "description": string; "subject": string; "body": string; "variables": Array<string>; "used_by": number; "updated_at": string; "has_sample_text": boolean; };
 export type TemplatesListParams = { "limit"?: number; "cursor"?: number | null; "search"?: string; };
-export type TemplatesListResult = { "items": Array<{ "name": string; "subject": string; "updated_at": string; "variable_count": number; }>; "total": number; "next_cursor": number | null; };
+export type TemplatesListResult = { "items": Array<{ "id": number; "name": string; "subject": string; "updated_at": string; "variable_count": number; }>; "total": number; "next_cursor": number | null; };
 
 export interface Methods {
   "app.status": { params: AppStatusParams; result: AppStatusResult; };
@@ -1402,6 +1402,11 @@ export const schemas = {
             "items": {
               "type": "object",
               "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
                 "name": {
                   "type": "string",
                   "maxLength": 200
@@ -1421,6 +1426,7 @@ export const schemas = {
                 }
               },
               "required": [
+                "id",
                 "name",
                 "subject",
                 "updated_at",

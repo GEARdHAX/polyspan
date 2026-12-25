@@ -19,10 +19,11 @@ test("preload is frozen and callers cannot choose the channel", async () => {
   assert.equal(Object.isFrozen(api), true);
   assert.deepEqual(
     Object.keys(api).sort(),
-    ["getJob", "importInstallation", "listJobs", "listTemplates", "onJobEvent", "prepareDatabase", "status"],
+    ["getJob", "getTemplate", "importInstallation", "listJobs", "listTemplates", "onJobEvent", "prepareDatabase", "status"],
   );
   await api.status();
   await api.listTemplates({ limit: 25 });
+  await api.getTemplate({ id: 7 });
   await api.prepareDatabase();
   await api.importInstallation();
   await api.getJob({ job_id: 3 });
@@ -30,6 +31,7 @@ test("preload is frozen and callers cannot choose the channel", async () => {
   assert.deepEqual(calls, [
     ["app.status", {}],
     ["templates.list", { limit: 25 }],
+    ["templates.get", { id: 7 }],
     ["setup.prepare_database", {}],
     ["setup.import_installation", {}],
     ["jobs.get", { job_id: 3 }],
@@ -51,6 +53,7 @@ test("unknown operations and invalid params fail before starting Python", async 
   await assert.rejects(service.read("app.status", { path: "private" }), /Invalid request/);
   await assert.rejects(service.read("templates.list", { limit: 51 }), /Invalid request/);
   await assert.rejects(service.read("templates.list", { search: 7 }), /Invalid request/);
+  await assert.rejects(service.read("templates.get", { id: 0 }), /Invalid request/);
   // @ts-expect-error simulate a caller attempting an unapproved job kind
   await assert.rejects(service.startJob("campaign.send", {}), /Unknown operation/);
   await assert.rejects(service.startJob("setup.import_installation", { source: "" }), /Invalid request/);

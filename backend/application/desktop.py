@@ -77,7 +77,7 @@ def templates(ctx: AppContext, params: dict) -> dict:
         conn.execute('BEGIN')
         total = conn.execute(f'SELECT count(*) FROM templates t {where}', (search, search)).fetchone()[0]
         rows = conn.execute(
-            f"""SELECT t.name, t.subject, t.updated_at,
+            f"""SELECT t.id, t.name, t.subject, t.updated_at,
                 (SELECT count(*) FROM template_variables v WHERE v.template_id=t.id) AS variable_count
                 FROM templates t {where} ORDER BY t.name COLLATE NOCASE, t.id LIMIT ? OFFSET ?""",
             (search, search, limit, offset),

@@ -32,9 +32,16 @@ app.whenReady().then(async () => {
       if (name === "focus") focusHandlers.delete(fn);
       remove(name, fn, ...args);
     };
+    window.calls = [];
+    window.pending = [];
+    const request = method => params => new Promise((resolve, reject) => {
+      window.calls.push([method, params]);
+      window.pending.push({ method, resolve, reject });
+    });
     window.polyspan = Object.freeze({
-      status: () => new Promise((resolve, reject) => { window.done = resolve; window.fail = reject; }),
-      listTemplates: () => new Promise((resolve, reject) => { window.done = resolve; window.fail = reject; }),
+      status: request("app.status"),
+      listTemplates: request("templates.list"),
+      getTemplate: request("templates.get"),
       prepareDatabase: () => Promise.resolve({ job_id: 2 }),
       importInstallation: () => Promise.resolve({ cancelled: false, job_id: 1 }),
       getJob: () => Promise.resolve({
@@ -49,7 +56,21 @@ app.whenReady().then(async () => {
         return () => window.jobListeners.delete(listener);
       },
     });
-    window.click = label => [...document.querySelectorAll("button")].find(b => b.textContent === label).click();
+    window.resolveCall = (method, value) => {
+      const index = window.pending.findIndex(entry => entry.method === method);
+      if (index < 0) throw Error("No pending " + method);
+      window.pending.splice(index, 1)[0].resolve(value);
+    };
+    window.rejectCall = method => {
+      const index = window.pending.findIndex(entry => entry.method === method);
+      if (index < 0) throw Error("No pending " + method);
+      window.pending.splice(index, 1)[0].reject(Error("private details"));
+    };
+    window.click = label => {
+      const button = [...document.querySelectorAll("button")].find(b => b.textContent === label);
+      if (!button) throw Error("No button " + label);
+      button.click();
+    };
     click("Try again");
   `);
   const press = (keyCode, modifiers = []) => {
@@ -57,6 +78,12 @@ app.whenReady().then(async () => {
     if (keyCode === "Return") win.webContents.sendInputEvent({ type: "char", keyCode: "\r", modifiers });
     win.webContents.sendInputEvent({ type: "keyUp", keyCode, modifiers });
   };
+  const resolveCall = (method, value) =>
+    evaluate("resolveCall(" + JSON.stringify(method) + "," + JSON.stringify(value) + ")");
+  const rejectCall = method => evaluate("rejectCall(" + JSON.stringify(method) + ")");
+  const lastCall = method => evaluate(
+    "window.calls.filter(call => call[0] === " + JSON.stringify(method) + ").at(-1)");
+  const loading = 'document.querySelector("main [role=status]")?.textContent === "Loading…" && !!document.querySelector("main .skeleton [aria-hidden=true]") && focusHandlers.size === 1';
   const busyText = "Another Polyspan job is running. This is normal during the scheduled refresh.";
   const checks = [
     { id: "database", ok: true, message: "Database ready" },
@@ -64,42 +91,153 @@ app.whenReady().then(async () => {
     { id: "google_sign_in", ok: true, message: "Signed in to Google" },
     { id: "tracking", ok: false, message: "Check the tracking settings." },
   ];
-  for (const name of ["Status", "Templates"]) {
-    if (name === "Templates") await evaluate('click("Templates")');
-    await wait('document.querySelector("main [role=status]")?.textContent === "Loading…" && !!document.querySelector("main .skeleton [aria-hidden=true]") && focusHandlers.size === 1');
-    await evaluate('fail(Error("private details"))');
-    await wait('!!document.querySelector("[role=alert]")');
-    assert.equal(await evaluate('document.body.textContent.includes("private details")'), false);
-    await evaluate('click("Try again")');
-    await wait('!!document.querySelector("main [role=status]")');
-    const status = name === "Status";
-    const empty = status ? { ready: false, busy: false, safety: {}, checks: [] } : { items: [], total: 0, next_cursor: null };
-    await evaluate("done(" + JSON.stringify(empty) + ")");
-    await wait('document.body.textContent.includes("' + (status ? "No checks available" : "No templates yet") + '")');
-    if (status) {
-      assert.equal(await evaluate('document.body.textContent.includes("Setup required")'), true);
-      assert.equal(await evaluate('document.body.textContent.includes(' + JSON.stringify(busyText) + ')'), false);
-    }
-    await evaluate('click("Refresh")');
-    await wait('!!document.querySelector("main [role=status]")');
-    const data = status ? { ...empty, ready: true, busy: true, checks }
-      : { ...empty, items: [{ name: "Welcome", subject: "<b>Hi</b>", variable_count: 1 }], total: 1 };
-    await evaluate("done(" + JSON.stringify(data) + ")");
-    await wait('document.body.textContent.includes("' + (status ? "Database ready" : "<b>Hi</b>") + '")');
-    if (status) {
-      assert.equal(await evaluate('document.body.textContent.includes("Workspace ready")'), true);
-      assert.equal(await evaluate('document.body.textContent.includes(' + JSON.stringify(busyText) + ')'), true);
-      assert.equal(await evaluate('document.body.textContent.includes("Passed")'), true);
-      assert.equal(await evaluate('document.body.textContent.includes("Review")'), true);
-      for (const check of checks) {
-        assert.equal(await evaluate('!!document.querySelector("[data-icon=' + check.id + ']")'), true);
-      }
-    }
-    await evaluate("window.previous = [...focusHandlers][0]; void 0");
-    if (!status) await evaluate('click("Status")');
-    else await evaluate('click("Templates")');
-    await wait('focusHandlers.size === 1 && !focusHandlers.has(previous)');
+
+  // Status screen: loading, error, retry, empty, busy/ready.
+  await wait(loading);
+  await rejectCall("app.status");
+  await wait('!!document.querySelector("[role=alert]")');
+  assert.equal(await evaluate('document.body.textContent.includes("private details")'), false);
+  await evaluate('click("Try again")');
+  await wait(loading);
+  const emptyStatus = { ready: false, busy: false, safety: {}, checks: [] };
+  await resolveCall("app.status", emptyStatus);
+  await wait('document.body.textContent.includes("No checks available")');
+  assert.equal(await evaluate('document.body.textContent.includes("Setup required")'), true);
+  assert.equal(await evaluate('document.body.textContent.includes(' + JSON.stringify(busyText) + ')'), false);
+  await evaluate('click("Refresh")');
+  await wait(loading);
+  await resolveCall("app.status", { ...emptyStatus, ready: true, busy: true, checks });
+  await wait('document.body.textContent.includes("Database ready")');
+  assert.equal(await evaluate('document.body.textContent.includes("Workspace ready")'), true);
+  assert.equal(await evaluate('document.body.textContent.includes(' + JSON.stringify(busyText) + ')'), true);
+  assert.equal(await evaluate('document.body.textContent.includes("Passed")'), true);
+  assert.equal(await evaluate('document.body.textContent.includes("Review")'), true);
+  for (const check of checks) {
+    assert.equal(await evaluate('!!document.querySelector("[data-icon=' + check.id + ']")'), true);
   }
+
+  // Switching to Templates removes the Status focus listener.
+  await evaluate("window.previous = [...focusHandlers][0]; click(\"Templates\")");
+  await wait('focusHandlers.size === 1 && !focusHandlers.has(previous)');
+  await wait(loading);
+  await rejectCall("templates.list");
+  await wait('!!document.querySelector("[role=alert]")');
+  assert.equal(await evaluate('document.body.textContent.includes("private details")'), false);
+  await evaluate('click("Try again")');
+  await wait(loading);
+  await resolveCall("templates.list", { items: [], total: 0, next_cursor: null });
+  const emptyText = "No templates yet. Templates are added in a later version; for now they are read from your templates folder.";
+  await wait('document.body.textContent.includes(' + JSON.stringify(emptyText) + ')');
+
+  const pageOne = [
+    { id: 1, name: "Welcome", subject: "<b>Hi</b> {{ first_name }}", updated_at: "2026-01-01", variable_count: 1 },
+    { id: 2, name: "Second", subject: "Plain subject", updated_at: "2026-01-02", variable_count: 0 },
+  ];
+  await evaluate('click("Refresh")');
+  await wait(loading);
+  await resolveCall("templates.list", { items: pageOne, total: 51, next_cursor: 50 });
+  await wait('document.body.textContent.includes("1–2 of 51")');
+  assert.equal(await evaluate('document.querySelector("tbody b") === null && document.body.textContent.includes("<b>Hi</b>")'), true);
+  assert.equal(await evaluate('document.querySelector("footer button:first-of-type").disabled'), true);
+  assert.equal(await evaluate('document.querySelector("footer button:last-child").disabled'), false);
+
+  // Selecting a row opens a read-only detail panel with escaped plain text.
+  await evaluate('document.querySelector("tbody tr").click()');
+  await wait('!!document.querySelector(".detail-panel [role=status]")');
+  assert.deepEqual(await lastCall("templates.get"), ["templates.get", { id: 1 }]);
+  assert.equal(await evaluate('document.querySelector("tr.selected .selected-label")?.textContent'), "Selected");
+  const longBody = Array.from({ length: 30 }, (_, n) => "line " + (n + 1)).join("\n")
+    + "\n<script>window.pwned = true</script>\n<img src=x onerror=alert(1)>";
+  await resolveCall("templates.get", {
+    id: 1, name: "Welcome", description: "", subject: "<i>Sub</i> {{ first_name }}",
+    body: longBody, variables: ["first_name", "company"], used_by: 0,
+    updated_at: "2026-01-01", has_sample_text: false,
+  });
+  await wait('document.querySelector(".template-body")?.textContent.includes("<script>window.pwned = true</script>")');
+  assert.equal(await evaluate('typeof window.pwned'), "undefined");
+  assert.equal(await evaluate('document.querySelector(".template-body script, .template-body img, .detail-panel i") === null'), true);
+  assert.equal(await evaluate('document.querySelector(".detail-panel").textContent.includes("first_name") && document.querySelector(".detail-panel").textContent.includes("company")'), true);
+  assert.equal(await evaluate('document.querySelectorAll(".detail-panel input, .detail-panel textarea, .detail-panel [contenteditable]").length === 0'), true);
+  const bodyStyle = await evaluate(`(() => {
+    const el = document.querySelector(".template-body");
+    const style = getComputedStyle(el);
+    return { overflowY: style.overflowY, maxHeight: style.maxHeight, whiteSpace: style.whiteSpace,
+      clientHeight: el.clientHeight, scrollHeight: el.scrollHeight };
+  })()`);
+  assert.equal(bodyStyle.overflowY, "auto");
+  assert.equal(bodyStyle.maxHeight, "260px");
+  assert.equal(bodyStyle.whiteSpace, "pre-wrap");
+  assert.ok(bodyStyle.scrollHeight > bodyStyle.clientHeight);
+
+  // The row name is a keyboard-operable button and selects the second template.
+  await evaluate('document.querySelectorAll("tbody .row-select")[1].focus()');
+  assert.equal(await evaluate('document.activeElement?.textContent'), "Second");
+  press("Return");
+  await wait('window.calls.filter(call => call[0] === "templates.get").length === 2');
+  assert.deepEqual(await lastCall("templates.get"), ["templates.get", { id: 2 }]);
+  await resolveCall("templates.get", {
+    id: 2, name: "Second", description: "", subject: "Plain subject", body: "Second body",
+    variables: [], used_by: 0, updated_at: "2026-01-02", has_sample_text: false,
+  });
+  await wait('document.body.textContent.includes("Second body") && document.body.textContent.includes("No variables")');
+  assert.equal(await evaluate('document.querySelector("tr.selected .row-select")?.textContent'), "Second");
+
+  // Detail failure is recoverable without exposing error details.
+  await evaluate('document.querySelector("tbody tr").click()');
+  await wait('window.calls.filter(call => call[0] === "templates.get").length === 3');
+  await rejectCall("templates.get");
+  await wait('document.querySelector(".detail-panel [role=alert]")?.textContent.includes("Couldn’t load this template")');
+  assert.equal(await evaluate('document.body.textContent.includes("private details")'), false);
+  await evaluate('click("Try again")');
+  await wait('window.calls.filter(call => call[0] === "templates.get").length === 4');
+  await resolveCall("templates.get", {
+    id: 1, name: "Welcome", description: "", subject: "<i>Sub</i>", body: "Recovered body",
+    variables: ["first_name"], used_by: 0, updated_at: "2026-01-01", has_sample_text: false,
+  });
+  await wait('document.body.textContent.includes("Recovered body")');
+  await evaluate('click("Close")');
+  await wait('!document.querySelector(".detail-panel") && !document.querySelector(".selected-label")');
+
+  // Search filters through templates.list, never in the renderer.
+  await evaluate('document.querySelector("input[type=search]").value = "welcome"; document.querySelector("form").requestSubmit()');
+  await wait(loading);
+  assert.deepEqual(await lastCall("templates.list"), ["templates.list", { limit: 50, cursor: 0, search: "welcome" }]);
+  await resolveCall("templates.list", { items: [pageOne[0]], total: 1, next_cursor: null });
+  await wait('document.body.textContent.includes("1–1 of 1")');
+  await evaluate('document.querySelector("input[type=search]").value = "missing"; document.querySelector("form").requestSubmit()');
+  await wait(loading);
+  assert.deepEqual(await lastCall("templates.list"), ["templates.list", { limit: 50, cursor: 0, search: "missing" }]);
+  await resolveCall("templates.list", { items: [], total: 0, next_cursor: null });
+  await wait('document.body.textContent.includes("No matching templates")');
+  assert.equal(await evaluate('document.body.textContent.includes("No templates yet")'), false);
+
+  // Reset the search, then page forward and back with Previous / Next.
+  await evaluate('document.querySelector("input[type=search]").value = ""; document.querySelector("form").requestSubmit()');
+  await wait(loading);
+  await resolveCall("templates.list", { items: pageOne, total: 51, next_cursor: 50 });
+  await wait('document.body.textContent.includes("1–2 of 51")');
+  await evaluate('click("Next")');
+  await wait(loading);
+  assert.deepEqual(await lastCall("templates.list"), ["templates.list", { limit: 50, cursor: 50, search: "" }]);
+  const pageTwo = [{ id: 51, name: "Last", subject: "Last subject", updated_at: "2026-01-03", variable_count: 0 }];
+  await resolveCall("templates.list", { items: pageTwo, total: 51, next_cursor: null });
+  await wait('document.body.textContent.includes("51–51 of 51")');
+  assert.equal(await evaluate('document.querySelector("footer button:last-child").disabled'), true);
+  assert.equal(await evaluate('document.querySelector("footer button:first-of-type").disabled'), false);
+  await evaluate('click("Previous")');
+  await wait(loading);
+  assert.deepEqual(await lastCall("templates.list"), ["templates.list", { limit: 50, cursor: 0, search: "" }]);
+  await resolveCall("templates.list", { items: pageOne, total: 51, next_cursor: 50 });
+  await wait('document.body.textContent.includes("1–2 of 51")');
+  assert.equal(await evaluate('document.querySelector("footer button:first-of-type").disabled'), true);
+  assert.equal(await evaluate('document.querySelector("footer button:last-child").disabled'), false);
+
+  // Leaving Templates removes its focus listener.
+  await evaluate("window.previous = [...focusHandlers][0]; click(\"Status\")");
+  await wait('focusHandlers.size === 1 && !focusHandlers.has(previous)');
+  await resolveCall("app.status", emptyStatus);
+  await wait('document.body.textContent.includes("No checks available")');
+
   await evaluate('document.querySelector("nav button")?.focus()');
   assert.equal(await evaluate('document.activeElement?.textContent'), "Status");
   press("Tab");
@@ -108,11 +246,11 @@ app.whenReady().then(async () => {
   await wait('document.querySelector("h1")?.textContent === "Set-up"');
   assert.equal(await evaluate('document.querySelector("nav button[aria-current=page]")?.textContent'), "Set-up");
   await wait('!!document.querySelector("main [role=status]") && window.jobListeners?.size === 1');
-  await evaluate('done(' + JSON.stringify({
+  await resolveCall("app.status", {
     ready: false, busy: false, env_file: "/demo/Polyspan/.env",
     safety: { dry_run: true, sending_enabled: false },
     checks: [{ id: "database", ok: false, message: "No database yet" }],
-  }) + ')');
+  });
   await wait('document.body.textContent.includes("/demo/Polyspan") && document.body.textContent.includes("Start empty")');
   await evaluate('click("Import an existing Polyspan folder")');
   await wait('document.body.textContent.includes("copying files") && document.body.textContent.includes("Running")');
@@ -132,8 +270,10 @@ app.whenReady().then(async () => {
   await wait('document.body.textContent.includes("data/tracking.db") && document.body.textContent.includes("already exists in the home") && document.body.textContent.includes("Your .env file was NOT copied.") && document.body.textContent.includes("The original folder was not changed and the .env file was not copied.")');
   await evaluate('click("Templates")');
   await wait('document.querySelector("h1")?.textContent === "Templates" && window.jobListeners.size === 0');
+  await resolveCall("templates.list", { items: [], total: 0, next_cursor: null });
   await evaluate('click("Status")');
   await wait('document.querySelector("h1")?.textContent === "Status"');
-  console.log("All routes passed loading, failure, retry, empty, busy/ready, set-up import, keyboard and listener cleanup checks");
+  await resolveCall("app.status", emptyStatus);
+  console.log("All routes passed loading, failure, retry, empty, busy/ready, paging, detail, search, set-up import, keyboard and listener cleanup checks");
   app.exit(0);
 }).catch(error => { console.error(error); app.exit(1); });
