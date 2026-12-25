@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -42,7 +43,7 @@ class TrackerTaskScriptTests(unittest.TestCase):
         self.assertEqual(load_settings({}).host, '127.0.0.1')
         self.assertIn('127.0.0.1:8787 only', self.text)
 
-    @unittest.skipUnless(shutil.which('powershell'), 'PowerShell not available')
+    @unittest.skipUnless(sys.platform == 'win32' and shutil.which('powershell'), 'Windows PowerShell required')
     def test_plan_mode_runs_and_registers_nothing(self):
         r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT,
                             '-TaskName', 'Polyspan-Tracker-UnitTest'], capture_output=True, text=True, timeout=120)
