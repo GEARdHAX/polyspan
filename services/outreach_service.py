@@ -77,9 +77,23 @@ class OutreachService:
     # bounced, unsubscribed, invalid). A temporary bounce only flags its own row.
     BLOCKING = {'bounced', 'email_bounced', 'responded', 'email_replied', 'unsubscribed', 'do_not_track',
                 'no_recipient'}
+    ELSEWHERE_OUTCOMES = {
+        'responded': 'SKIP_REPLIED_ELSEWHERE',
+        'replied': 'SKIP_REPLIED_ELSEWHERE',
+        'email_replied': 'SKIP_REPLIED_ELSEWHERE',
+        'bounced': 'SKIP_BOUNCED_ELSEWHERE',
+        'email_bounced': 'SKIP_BOUNCED_ELSEWHERE',
+        'unsubscribed': 'SKIP_SUPPRESSED_ELSEWHERE',
+        'do_not_track': 'SKIP_SUPPRESSED_ELSEWHERE',
+        'no_recipient': 'SKIP_SUPPRESSED_ELSEWHERE',
+    }
 
     # Re-send mode (`run.py resend`): only rows already marked with one of these may be emailed again.
     RESEND_OK = {'email_sent', 'email_opened'}
+
+    @classmethod
+    def elsewhere_status(cls, reason):
+        return cls.ELSEWHERE_OUTCOMES.get(str(reason).casefold(), 'SKIP_SUPPRESSED_ELSEWHERE')
 
     def __init__(self, sheets, gmail, templates, duplicates, tracking, cfg, sheet_id,
                  resume_path=None, send_enabled=False, store=None, writer=None, track=None, revalidate=False):
@@ -238,8 +252,7 @@ class OutreachService:
             if not elsewhere and self.store:
                 elsewhere = self.store.blocked_reason(to)
             if elsewhere:
-                res.update(status='SKIP_REPLIED_ELSEWHERE' if elsewhere == 'RESPONDED' or elsewhere == 'REPLIED'
-                           else 'SKIP_BOUNCED_ELSEWHERE', detail=elsewhere)
+                res.update(status=self.elsewhere_status(elsewhere), detail=elsewhere)
                 logger.warning(f"[{tab}] row {offset}: {to!r} is {elsewhere} in another tab/record; not sending")
                 continue
             key = f"{tab}|{to.casefold()}" + (f"|resend{self.resend[1]}" if self.resend else '')
@@ -291,7 +304,7 @@ class OutreachService:
         if self.store:
             reason = self.store.blocked_reason(to)
             if reason:
-                return 'SKIP_REPLIED_ELSEWHERE' if reason == 'REPLIED' else 'SKIP_BOUNCED_ELSEWHERE'
+                return self.elsewhere_status(reason)
         return None
 
     def _send_one(self, tab, tcfg, offset, status_col, key, to, subject, body, attach, res):

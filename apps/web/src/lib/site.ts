@@ -41,6 +41,7 @@ export const site = {
     'Google Sheet; it sends from your own Gmail account, refuses to email the same person twice, and tracks ' +
     'replies and bounces. Nothing is sent until you turn sending on.',
   repoUrl: 'https://github.com/GEARdHAX/polyspan',
+  discordUrl: 'https://discord.gg/PrrUQPJTjy',
   licence: 'MIT',
 } as const;
 

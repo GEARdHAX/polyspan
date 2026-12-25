@@ -148,7 +148,9 @@ than a pull request. Maintainer notes: [apps/web/README.md](apps/web/README.md).
 4. For experienced-level tasks, post a short plan first.
 5. **One task at a time.** Finish your current task (merged or released) before you take another. Opening many pull
    requests is not a competition; a few finished ones are worth more.
-6. If someone already has an open pull request for the same issue, talk to them in the issue before you start your own.
+6. **Choose the base branch.** Tasks with the `desktop` label target the `desktop-app` branch, which is merged into
+   `main` after the desktop MVP. Every other task targets `main`. The issue also says which one to use.
+7. If someone already has an open pull request for the same issue, talk to them in the issue before you start your own.
    If two people disagree about who works on an issue, the maintainer decides.
 
 ### Communication
@@ -159,6 +161,8 @@ than a pull request. Maintainer notes: [apps/web/README.md](apps/web/README.md).
 - Community channel for questions that are not issues:
   [GitHub Discussions](https://github.com/GEARdHAX/polyspan/discussions). It is public and does not need a phone
   number.
+- Project updates and chat: the [Polyspan Discord server](https://discord.gg/PrrUQPJTjy). Discord is for discussion
+  and coordination; issues, assignments and reviews stay on GitHub.
 
 Work on the untested draft (`backend/application/`, `backend/integrations/`, `backend/jobs/`) should start with the
 tests in Phase 1 of the [roadmap](docs/ROADMAP.md).

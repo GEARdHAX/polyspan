@@ -15,6 +15,8 @@ from unittest import mock
 
 from googleapiclient.errors import HttpError  # noqa: F401  (used through http_error)
 
+from backend.application.history import classify
+from services.daily import SUPPRESSED
 from services.duplicate_prevention_service import DuplicatePreventionService
 from services.email_template_service import EmailTemplateService
 from services.gmail_service import SCOPES, AuthRequired, GmailService
@@ -129,14 +131,30 @@ class SuppressionTests(Env):
         self.assertIn('fo@x.com', self.sent_to(gmail))
 
     def test_other_suppression_statuses_block_across_tabs(self):
-        for status in ('UNSUBSCRIBED', 'DO_NOT_TRACK', 'EMAIL_REPLIED', 'EMAIL_BOUNCED', 'NO_RECIPIENT'):
+        expected = {
+            'UNSUBSCRIBED': 'SKIP_SUPPRESSED_ELSEWHERE',
+            'DO_NOT_TRACK': 'SKIP_SUPPRESSED_ELSEWHERE',
+            'EMAIL_REPLIED': 'SKIP_REPLIED_ELSEWHERE',
+            'EMAIL_BOUNCED': 'SKIP_BOUNCED_ELSEWHERE',
+            'NO_RECIPIENT': 'SKIP_SUPPRESSED_ELSEWHERE',
+            'RESPONDED': 'SKIP_REPLIED_ELSEWHERE',
+            'BOUNCED': 'SKIP_BOUNCED_ELSEWHERE',
+        }
+        for status, skip in expected.items():
             sheets = FakeSheetsRW(data_with_earlier_send(status))
             gmail = CampaignGmail()
             res = self.outreach(sheets, gmail, store=make_store(Clock()),
                                 dup=DuplicatePreventionService(os.path.join(tempfile.mkdtemp(), 'd.json'))).process_all()
             follow = next(r for r in res if r['tab'] == 'T-Follow')
-            self.assertTrue(follow['status'].startswith('SKIP_'), (status, follow['status']))
+            self.assertEqual(follow['status'], skip, (status, follow['status']))
+            self.assertEqual(follow.get('detail'), status)
             self.assertNotIn('fo@x.com', self.sent_to(gmail), status)
+
+    def test_elsewhere_suppression_counts_as_suppressed_in_daily_and_history(self):
+        self.assertIn('SKIP_SUPPRESSED_ELSEWHERE', SUPPRESSED)
+        self.assertEqual(classify({'status': 'SKIP_SUPPRESSED_ELSEWHERE'}), ('skipped', 'suppressed'))
+        self.assertEqual(classify({'status': 'SKIP_REPLIED_ELSEWHERE'}), ('skipped', 'suppressed'))
+        self.assertEqual(classify({'status': 'SKIP_BOUNCED_ELSEWHERE'}), ('skipped', 'suppressed'))
 
     def test_own_row_suppression_statuses_get_clear_labels(self):
         data = sheet_data()
@@ -585,7 +603,7 @@ class TaskSchedulerSetupTests(unittest.TestCase):
         self.assertNotRegex(self.text, r'(?i)-Password|client_secret|refresh_token|\.env|token\.json')
         self.assertIn('no stored password', self.text)
 
-    @unittest.skipUnless(shutil.which('powershell'), 'PowerShell not available')
+    @unittest.skipUnless(sys.platform == 'win32' and shutil.which('powershell'), 'Windows PowerShell required')
     def test_plan_mode_runs_and_registers_nothing(self):
         r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', self.SCRIPT,
                             '-TaskName', 'Polyspan-Refresh-UnitTest'], capture_output=True, text=True, timeout=120)

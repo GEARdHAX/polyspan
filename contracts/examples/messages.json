@@ -446,6 +446,53 @@
     }
   },
   {
+    "name": "templates list response",
+    "type": "response",
+    "method": "templates.list",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "d6",
+      "ok": true,
+      "result": {
+        "items": [
+          {
+            "id": 1,
+            "name": "Welcome",
+            "subject": "Hi {{ first_name }}",
+            "updated_at": "2026-01-01T00:00:00+00:00",
+            "variable_count": 1
+          }
+        ],
+        "total": 1,
+        "next_cursor": null
+      }
+    }
+  },
+  {
+    "name": "templates list response without id",
+    "type": "response",
+    "method": "templates.list",
+    "valid": false,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "d6",
+      "ok": true,
+      "result": {
+        "items": [
+          {
+            "name": "Welcome",
+            "subject": "Hi",
+            "updated_at": "2026-01-01T00:00:00+00:00",
+            "variable_count": 0
+          }
+        ],
+        "total": 1,
+        "next_cursor": null
+      }
+    }
+  },
+  {
     "name": "templates get",
     "type": "request",
     "valid": true,

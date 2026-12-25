@@ -1,5 +1,6 @@
 import os
 import json
+import tempfile
 from services.logger import get_logger
 from services.paths import resolve
 
@@ -12,14 +13,28 @@ class DuplicatePreventionService:
 
     def _load(self):
         if os.path.exists(self.tracking_file):
-            with open(self.tracking_file, 'r') as f:
+            with open(self.tracking_file, 'r', encoding='utf-8') as f:
                 return json.load(f)
         return {}
 
     def _save(self):
-        os.makedirs(os.path.dirname(self.tracking_file), exist_ok=True)
-        with open(self.tracking_file, 'w') as f:
-            json.dump(self.sent, f, indent=2)
+        # Write a complete new file first, then swap it in. A crash or a full disk can
+        # otherwise truncate the duplicate-send ledger and break every later run.
+        directory = os.path.dirname(self.tracking_file) or '.'
+        os.makedirs(directory, exist_ok=True)
+        fd, temp_path = tempfile.mkstemp(prefix='.tracking-', suffix='.tmp', dir=directory)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(self.sent, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, self.tracking_file)
+        except BaseException:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+            raise
 
     def is_sent(self, recipient):
         return recipient in self.sent

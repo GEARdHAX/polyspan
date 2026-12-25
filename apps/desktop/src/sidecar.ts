@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { isEvent, isRequest, isResponse } from "../../../contracts/validate.ts";
 import { SidecarLifecycle, type Clock, type WorkerClient } from "./lifecycle.ts";
 
-export const operations = ["app.status", "templates.list"] as const;
+export const operations = ["app.status", "templates.list", "templates.get"] as const;
 export const setupJobKinds = ["setup.prepare_database", "setup.import_installation"] as const;
 type ReadMethod = typeof operations[number];
 type SetupJobKind = typeof setupJobKinds[number];

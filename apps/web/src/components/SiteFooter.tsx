@@ -1,5 +1,5 @@
 import { repoFile, site } from '@/lib/site';
-import { Container, SmartLink } from './ui';
+import { Container, DiscordIcon, SmartLink } from './ui';
 
 const columns = [
   {
@@ -41,6 +41,18 @@ export function SiteFooter() {
           <p className="mt-4 text-sm text-muted">
             Free and open source under the {site.licence} licence. Built by volunteers.
           </p>
+          <a
+            href={site.discordUrl}
+            className={[
+              'mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg border-2 border-ink bg-lavender px-4 py-2',
+              'font-display font-bold text-ink shadow-hard transition-[transform,box-shadow] duration-100',
+              'motion-safe:hover:-translate-x-px motion-safe:hover:-translate-y-px motion-safe:hover:shadow-hard-lg',
+              'motion-safe:active:translate-x-[3px] motion-safe:active:translate-y-[3px] active:shadow-none',
+            ].join(' ')}
+          >
+            <DiscordIcon />
+            Join the Discord
+          </a>
         </div>
         {columns.map((column) => (
           <nav key={column.title} aria-label={column.title}>
