@@ -186,6 +186,8 @@ URL. Leave the two safety locks as they are.
 | `TEMPLATES_DIR` | Folder with your templates | `templates` |
 | `DRY_RUN` | Safety lock 1. `true` means nothing is sent | `true` |
 | `ENABLE_EMAIL_SENDING` | Safety lock 2. `false` means nothing is sent | `false` |
+| `SEND_WINDOW` | Send only between these times, for example `09:00-18:00` or `22:00-06:00` | none (any time) |
+| `SEND_TIMEZONE` | The timezone of `SEND_WINDOW`, for example `Europe/Berlin`. Set both or neither. | none |
 
 - Tracking settings (`TRACKING_*`) are optional and off by default. See the
   [tracking guide](docs/tracking-setup.md).

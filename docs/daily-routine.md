@@ -134,6 +134,7 @@ Use the full path in a normal prompt: `"C:\Program Files\Tailscale\tailscale.exe
 | `--send` | `daily` | Send after the report (asks you to confirm). |
 | `--limit N` | `daily`, `send` | Stop after N send attempts this run (`daily` default 100). |
 | `--yes` | `daily --send` | Skip the typed confirmation. |
+| `--ignore-window` | `send`, `daily --send`, `resend --apply` | Send outside `SEND_WINDOW`, for this run only. |
 | `--only "TAB:ROW"` | `preview`, `send` | Process one Sheet row only. |
 | `--full N` | `preview` | Print N full emails per tab. |
 | `--apply` | `track ingest/sync`, `colors`, `replies`, `bounces`, `track test-email` | Actually write/send. Without it, commands only preview. |
@@ -150,6 +151,7 @@ Use the full path in a normal prompt: `"C:\Program Files\Tailscale\tailscale.exe
 |---|---|---|
 | `DRY_RUN` | `false` | `true` blocks all sending (preview only). |
 | `ENABLE_EMAIL_SENDING` | `true` | `false` blocks all sending. |
+| `SEND_WINDOW`, `SEND_TIMEZONE` | not set | For example `09:00-18:00` and `Europe/Berlin`: sending may only start between these times. |
 | `TRACKING_ENABLED` | `true` | Emails carry the invisible open pixel (plain text + tracked HTML copy). |
 | `TRACKING_CLICKS` | `false` | `true` would also route your LinkedIn link through the tracker. It breaks if your PC is off. Leave off. |
 | `TRACKING_BASE_URL` | your `ts.net` address | Public address of the tracking server. |
@@ -162,6 +164,11 @@ Use the full path in a normal prompt: `"C:\Program Files\Tailscale\tailscale.exe
 ```powershell
 $env:DRY_RUN='false'; $env:ENABLE_EMAIL_SENDING='true'; python run.py daily --send
 ```
+
+**To send only at certain times**, set `SEND_WINDOW` and `SEND_TIMEZONE`. Outside the window, `send`, `daily --send` and
+`resend --apply` stop before the refresh and say when the window next opens. Previews and reports always work. The window
+decides when a run may start: a run that has started sending finishes, even if the window closes meanwhile. It never
+opens the two safety locks.
 
 ---
 

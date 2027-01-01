@@ -16,6 +16,7 @@ from collections import Counter, OrderedDict
 from services.outreach_service import EMAIL_RE, _norm
 from services.refresh import get_refresh_logger, refresh, sanitize
 from services.run_lock import RunLock
+from services.send_window import utc_now
 from services.tracking_health import TrackingUnavailable, guard_before_send
 
 DEFAULT_LIMIT = 100   # per run; keeps well under Gmail's daily caps and protects sender reputation
@@ -90,7 +91,8 @@ def _short(tab):
 
 
 def run_daily(outreach, cfg, lock_path, log_path, *, send=False, limit=DEFAULT_LIMIT, assume_yes=False,
-              locks_open=False, interactive=True, days=45, say=print, ask=input, lock_timeout=900):
+              locks_open=False, interactive=True, days=45, say=print, ask=input, lock_timeout=900,
+              window=None, now=utc_now):
     """Returns {'status': ..., ...}. `say`/`ask` are injectable so the routine is fully testable."""
     log = get_refresh_logger(log_path)
     store, gmail, writer = outreach.store, outreach.gmail, outreach.writer
@@ -236,6 +238,11 @@ def run_daily(outreach, cfg, lock_path, log_path, *, send=False, limit=DEFAULT_L
                 if to_send < max_send:
                     say(f"     OK: sending {to_send} of the {ready} ready (the first {to_send}, in tab and row order). "
                         f"The other {ready - to_send} stay pending for the next run.")
+            refusal = window.refusal(now()) if window else None   # it may have closed while the prompt was waiting
+            if refusal:
+                say(f"     NOT SENDING: {refusal} Nothing was sent.")
+                log.info("daily status=WINDOW_CLOSED")
+                return {**out, 'status': 'WINDOW_CLOSED'}
             outreach.send_enabled, outreach.revalidate, outreach.send_limit = True, True, to_send
             results = outreach.process_all()   # lock held + refresh done moments ago + per-recipient final check
             counts = Counter(r.get('status') for r in results)
