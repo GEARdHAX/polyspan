@@ -99,18 +99,47 @@ def _fmt_rate(value, denominator_note=False):
     return 'n/a' if value is None else f"{value * 100:.1f}%"
 
 
+def _csv_safe(text):
+    """Stop spreadsheet programs from running a text cell as a formula."""
+    if text.startswith(('=', '+', '-', '@')):
+        return "'" + text
+    return text
+
+
+_COLUMNS = [
+    ('group', 'GROUP', 28), ('sent', 'SENT', 5), ('delivered_confirmed', 'DELIV*', 6),
+    ('delivered_unconfirmed', 'UNCONF', 6), ('unique_opens', 'U.OPEN', 6), ('opens_real', 'OPENS', 5),
+    ('unique_clicks', 'U.CLK', 5), ('clicks_real', 'CLICKS', 6), ('bounced', 'BOUNCE', 6),
+    ('bounce_temporary', 'TEMP', 4), ('replies', 'REPLY', 5), ('open_rate', 'OPEN%', 6),
+    ('click_rate', 'CLICK%', 6), ('bounce_rate', 'BNC%', 6), ('reply_rate', 'RPL%', 6),
+]
+
+
+def to_csv_rows(table):
+    """Return the report as CSV rows: a header, then one row per group. Cells shown as n/a are left empty."""
+    rows = [[header for _, header, _ in _COLUMNS]]
+    for row in table:
+        cells = []
+        for key, _, _ in _COLUMNS:
+            value = row[key]
+            if key == 'group':
+                value = _csv_safe(value)
+            elif key.endswith('_rate'):
+                value = '' if value is None else _fmt_rate(value)
+            elif key in ('unique_opens', 'opens_real', 'unique_clicks', 'clicks_real') and row['tracked'] == 0:
+                value = ''
+            cells.append(value)
+        rows.append(cells)
+    return rows
+
+
 def format_report(table, notes):
     if not table:
         return 'No sent messages match.\n' + ''.join(f'  note: {n}\n' for n in notes)
-    cols = [('group', 'GROUP', 28), ('sent', 'SENT', 5), ('delivered_confirmed', 'DELIV*', 6),
-            ('delivered_unconfirmed', 'UNCONF', 6), ('unique_opens', 'U.OPEN', 6), ('opens_real', 'OPENS', 5),
-            ('unique_clicks', 'U.CLK', 5), ('clicks_real', 'CLICKS', 6), ('bounced', 'BOUNCE', 6),
-            ('bounce_temporary', 'TEMP', 4), ('replies', 'REPLY', 5), ('open_rate', 'OPEN%', 6),
-            ('click_rate', 'CLICK%', 6), ('bounce_rate', 'BNC%', 6), ('reply_rate', 'RPL%', 6)]
-    lines = [' '.join(h.ljust(w) for _, h, w in cols)]
+    lines = [' '.join(h.ljust(w) for _, h, w in _COLUMNS)]
     for row in table:
         cells = []
-        for key, _, w in cols:
+        for key, _, w in _COLUMNS:
             v = row[key]
             if key.endswith('_rate'):
                 v = _fmt_rate(v)
