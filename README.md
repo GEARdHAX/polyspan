@@ -323,7 +323,7 @@ Polyspan sends real email from your account, so it is built to fail safe.
 | Continuous integration for the Python code | 📝 Planned |
 
 Known gaps:
-- `python run.py report` is a placeholder; use `track report`.
+- `python run.py report` prints outreach totals from the local tracking database without calling Gmail or Google Sheets. Use `track report` for grouping and filtering.
 - Open-tracking figures are approximate.
 
 Details: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).

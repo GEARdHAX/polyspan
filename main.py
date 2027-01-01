@@ -511,8 +511,12 @@ def main():
         print(format_followups(items, notes), end='')
 
     elif args.mode == 'report':
+        from services.reports import build_report, format_report
+
         logger.info("Generating report...")
-        print("Outreach Report: 0 sent, 0 pending.")
+        store, _ = build_store()
+        table, notes = build_report(store)
+        print(format_report(table, notes), end='')
 
 if __name__ == '__main__':
     main()
