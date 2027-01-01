@@ -52,6 +52,7 @@ sending. If any of that fails, **nothing is sent** (`NOT SENDING: ...`).
 | `python run.py track report --campaign tracking-test` | Only one campaign (a tab's name, or `tracking-test`). |
 | `python run.py track report --recipient someone@example.com` | One recipient. |
 | `python run.py track report --since 2026-11-01 --until 2026-11-30` | Date range (UTC, `--until` is exclusive). |
+| `python run.py track report --by tab --csv report.csv` | Also saves the table to a CSV file. An existing file is only replaced if you add `--force`. |
 | `python run.py track uncertain` | Lists sends where Gmail may or may not have sent the email. Check your Sent folder. |
 | `python run.py tabs` | Shows each tab's name and header row (also a quick way to re-sign in to Google). |
 | `python run.py validate` | Checks the config files exist and shows `DRY_RUN` / `ENABLE_EMAIL_SENDING`. |
@@ -140,6 +141,7 @@ Use the full path in a normal prompt: `"C:\Program Files\Tailscale\tailscale.exe
 | `--apply` | `track ingest/sync`, `colors`, `replies`, `bounces`, `track test-email` | Actually write/send. Without it, commands only preview. |
 | `--days N` | `daily`, `send`, `refresh`, `track ingest`, `replies`, `bounces` | How far back to look in Gmail (default 45). |
 | `--by`, `--tab`, `--campaign`, `--recipient`, `--since`, `--until` | `track report` | Group and filter the report. |
+| `--csv PATH`, `--force` | `track report` | Save the table to a CSV file; `--force` replaces an existing file. |
 | `--to ADDRESS` | `track test-email` | Where to send the test. |
 | `--key`, `--resolve-as` | `track resolve` | Which uncertain send, and what actually happened. |
 

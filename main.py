@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import csv
 import os
 import json
 import sys
@@ -104,7 +105,7 @@ def build_outreach(send, need_read=False, guard=None):
 
 def handle_track(args, only=None):
     """`track` sub-commands: init | serve | ingest | sync | report | uncertain | resolve."""
-    from services.reports import build_report, format_report
+    from services.reports import build_report, format_report, to_csv_rows
     sub = args.sub
     if sub not in ('init', 'serve', 'ingest', 'sync', 'report', 'uncertain', 'resolve', 'test-email'):
         print("usage: run.py track {init|serve|ingest|sync|report|uncertain|resolve|test-email} [options]")
@@ -122,6 +123,17 @@ def handle_track(args, only=None):
         table, notes = build_report(store, by=args.by, campaign=args.campaign, tab=args.tab,
                                     recipient=args.recipient, since=args.since, until=args.until)
         print(format_report(table, notes))
+        if args.csv:
+            try:
+                with open(args.csv, 'w' if args.force else 'x', newline='', encoding='utf-8') as f:
+                    csv.writer(f).writerows(to_csv_rows(table))
+            except FileExistsError:
+                print(f"{args.csv} already exists. Add --force to overwrite it.")
+                sys.exit(1)
+            except OSError as e:
+                print(f"Could not write {args.csv}: {e.strerror}")
+                sys.exit(1)
+            print(f"Saved to {args.csv}")
     elif sub == 'uncertain':
         rows = store.uncertain_messages()
         for r in rows:
@@ -260,6 +272,8 @@ def main():
     parser.add_argument('--recipient', help='track report: filter by recipient address')
     parser.add_argument('--since', metavar='YYYY-MM-DD', help='track report: sent on/after (UTC)')
     parser.add_argument('--until', metavar='YYYY-MM-DD', help='track report: sent before (UTC)')
+    parser.add_argument('--csv', metavar='PATH', help='track report: also save the table to this CSV file')
+    parser.add_argument('--force', action='store_true', help='track report --csv: overwrite an existing file')
     parser.add_argument('--send', action='store_true', help='daily: after the report, send the ready emails (asks you to confirm)')
     parser.add_argument('--limit', type=int, default=None, metavar='N',
                         help='send/daily: stop after N send attempts this run (daily default 100)')
