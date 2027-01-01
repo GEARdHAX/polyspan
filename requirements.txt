@@ -5,3 +5,4 @@ google-auth==2.41.1
 google-auth-httplib2==0.3.0
 google-auth-oauthlib==1.2.3
 python-dotenv==1.2.4
+tzdata==2026.6; sys_platform == "win32"  # Windows has no timezone database of its own (SEND_TIMEZONE)

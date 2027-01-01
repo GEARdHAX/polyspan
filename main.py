@@ -4,12 +4,13 @@ import os
 import json
 import sys
 from config import (GOOGLE_SHEET_ID, GOOGLE_CREDENTIALS_FILE, GMAIL_TOKEN_FILE, RESUME_PATH, DRY_RUN,
-                    ENABLE_EMAIL_SENDING, TEMPLATES_DIR)
+                    ENABLE_EMAIL_SENDING, SEND_TIMEZONE, SEND_WINDOW, TEMPLATES_DIR)
 from services.logger import get_logger
 from services.tracking_service import TrackingService
 from services.email_template_service import EmailTemplateService
 from services.duplicate_prevention_service import DuplicatePreventionService
 from services.paths import resolve
+from services.send_window import load_window, utc_now
 
 logger = get_logger(__name__)
 
@@ -52,6 +53,24 @@ def guard_templates(templates, send, names=()):
     if problems:
         raise SystemExit(f"NOT SENDING: {'; '.join(problems)}. Fix them in {templates.templates_dir}/ first "
                          f"(the samples are in templates/examples/). Nothing was sent.")
+
+
+def configured_window():
+    """The sending window from the settings (None = no restriction). A bad value stops every command at start-up."""
+    try:
+        return load_window(SEND_WINDOW, SEND_TIMEZONE)
+    except ValueError as e:
+        raise SystemExit(f"Invalid sending window: {e}. Fix it in .env.")
+
+
+def guard_window(window, ignore):
+    """Real sends refuse to start outside the sending window, unless --ignore-window was given for this run."""
+    if window and ignore:
+        print(f"Sending window {window} is IGNORED for this run (--ignore-window).")
+        return
+    refusal = window.refusal(utc_now()) if window else None
+    if refusal:
+        raise SystemExit(f"NOT SENDING: {refusal} Nothing was sent. Use --ignore-window to send anyway.")
 
 
 def template_names(cfg):
@@ -245,10 +264,13 @@ def main():
     parser.add_argument('--limit', type=int, default=None, metavar='N',
                         help='send/daily: stop after N send attempts this run (daily default 100)')
     parser.add_argument('--yes', action='store_true', help='daily --send: skip the typed confirmation')
+    parser.add_argument('--ignore-window', action='store_true',
+                        help='send/daily --send/resend --apply: send outside SEND_WINDOW, for this run only')
     parser.add_argument('--to', help='track test-email: recipient (your own address)')
     parser.add_argument('--key', help='track resolve: send key "TAB|email"')
     parser.add_argument('--resolve-as', dest='resolve_as', choices=['sent', 'unsent'], help='track resolve outcome')
     args = parser.parse_args()
+    window = configured_window()
     if args.days is None:
         args.days = 7 if args.mode == 'followups' else 45
     only = None
@@ -349,6 +371,7 @@ def main():
             print("Sending disabled in config.")
             return
 
+        guard_window(window, args.ignore_window)
         logger.info("Processing outreach sending...")
         from services.refresh import send_campaign
         from services.run_lock import RunBusy
@@ -373,12 +396,15 @@ def main():
         # The whole daily routine: refresh -> dashboard -> plan -> attention list -> (optional) send.
         from services.daily import DEFAULT_LIMIT, run_daily
         locks_open = (not DRY_RUN) and ENABLE_EMAIL_SENDING
+        if args.send and locks_open:
+            guard_window(window, args.ignore_window)
         # Same template checks as `send`, whenever this run may send (it switches sending on after the plan).
         _, outreach = build_outreach(send=False, need_read=True, guard=args.send and locks_open)
         result = run_daily(outreach, outreach.cfg, LOCK_PATH, DAILY_LOG, send=args.send,
                            limit=args.limit if args.limit else DEFAULT_LIMIT, assume_yes=args.yes,
-                           locks_open=locks_open, interactive=sys.stdin.isatty(), days=args.days)
-        sys.exit(1 if result['status'] in ('REFRESH_FAILED', 'BUSY') else 0)
+                           locks_open=locks_open, interactive=sys.stdin.isatty(), days=args.days,
+                           window=None if args.ignore_window else window)
+        sys.exit(1 if result['status'] in ('REFRESH_FAILED', 'BUSY', 'WINDOW_CLOSED') else 0)
 
     elif args.mode == 'refresh':
         # Unattended job (Task Scheduler): ingest replies/bounces + sync the Sheet. NEVER sends email.
@@ -407,6 +433,8 @@ def main():
         except (TypeError, ValueError):
             print("usage: run.py resend --tab \"02\" --rows 46-87 [--round 2] [--apply]")
             sys.exit(2)
+        if args.apply and not DRY_RUN and ENABLE_EMAIL_SENDING:
+            guard_window(window, args.ignore_window)
         _, outreach = build_outreach(send=False, need_read=True)
         tab = resolve_tab(args.tab or '', list(outreach.cfg['tabs']))
         if not tab:

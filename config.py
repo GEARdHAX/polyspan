@@ -18,3 +18,7 @@ TEMPLATES_DIR = resolve(os.getenv("TEMPLATES_DIR", "templates"))
 # Safety locks
 DRY_RUN = os.getenv("DRY_RUN", "true").lower() == "true"
 ENABLE_EMAIL_SENDING = os.getenv("ENABLE_EMAIL_SENDING", "false").lower() == "true"
+
+# Optional sending window (services/send_window.py). Both empty = no restriction. It never opens the locks above.
+SEND_WINDOW = os.getenv("SEND_WINDOW", "")
+SEND_TIMEZONE = os.getenv("SEND_TIMEZONE", "")
