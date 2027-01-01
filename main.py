@@ -223,7 +223,7 @@ def print_results(results, full=0):
 
 def main():
     parser = argparse.ArgumentParser(description="Email Outreach Automation CLI")
-    parser.add_argument('mode', choices=['preview', 'send', 'report', 'validate', 'tabs', 'fix-headers', 'replies', 'bounces', 'track', 'colors', 'refresh', 'daily', 'resend', 'clear-bounced', 'db'], help="Execution mode")
+    parser.add_argument('mode', choices=['preview', 'send', 'report', 'followups', 'validate', 'tabs', 'fix-headers', 'replies', 'bounces', 'track', 'colors', 'refresh', 'daily', 'resend', 'clear-bounced', 'db'], help="Execution mode")
     parser.add_argument('sub', nargs='?', help='track: init|serve|ingest|sync|report|uncertain|resolve')
     parser.add_argument('--full', type=int, default=0, metavar='N',
                         help="preview: print complete rendered emails for the first N previewable rows per tab")
@@ -231,7 +231,8 @@ def main():
                         help='process just one sheet row, e.g. "01 - HR and Recruiter:58"')
     parser.add_argument('--apply', action='store_true',
                         help='replies: write RESPONDED to Merge status (default is preview only)')
-    parser.add_argument('--days', type=int, default=45, help='replies: look back this many days (default 45)')
+    parser.add_argument('--days', type=int, default=None,
+                        help='look back this many days (default: 45 for replies/bounces, 7 for followups)')
     parser.add_argument('--by', choices=['campaign', 'tab', 'day', 'recipient'], help='track report: group by')
     parser.add_argument('--campaign', help='track report: filter by campaign')
     parser.add_argument('--tab', help='track report: filter by tab name; resend: the tab to re-email (name or its number, e.g. 02)')
@@ -248,6 +249,8 @@ def main():
     parser.add_argument('--key', help='track resolve: send key "TAB|email"')
     parser.add_argument('--resolve-as', dest='resolve_as', choices=['sent', 'unsent'], help='track resolve outcome')
     args = parser.parse_args()
+    if args.days is None:
+        args.days = 7 if args.mode == 'followups' else 45
     only = None
     if args.only:
         tab_name, _, row_no = args.only.rpartition(':')
@@ -491,6 +494,21 @@ def main():
         from backend.cli import handle_db
         from services.tracking_settings import load_settings
         sys.exit(handle_db(args.sub, args.apply, load_settings().db_path))
+
+    elif args.mode == 'followups':
+        from services.reports import build_followups, format_followups
+        from services.tracking_settings import load_settings
+        from services.tracking_store import TrackingStore
+        if args.days <= 0:
+            print('error: --days must be a positive integer', file=sys.stderr)
+            sys.exit(2)
+        settings = load_settings()
+        if not os.path.exists(settings.db_path):
+            print(format_followups([], [f'tracking DB not found at {settings.db_path}']))
+            return
+        store = TrackingStore(settings.db_path, min_delay=settings.open_min_delay_seconds)
+        items, notes = build_followups(store, days=args.days, tab=args.tab)
+        print(format_followups(items, notes), end='')
 
     elif args.mode == 'report':
         logger.info("Generating report...")

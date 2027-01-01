@@ -126,3 +126,98 @@ def format_report(table, notes):
     lines.append('  fetches and cover tracked messages only. Rates use tracked (open/click) or all sent (bounce/reply).')
     lines += [f'  note: {n}' for n in notes]
     return '\n'.join(lines) + '\n'
+
+
+def _to_utc(dt):
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def build_followups(store, days=7, tab=None):
+    """Return read-only follow-up candidates sent at least `days` ago without reply or permanent bounce.
+
+    Rows missing `sent_at` are excluded from the candidate list and counted in `notes` so callers
+    know older pre-tracking records exist without guessing their age.
+    """
+    if isinstance(days, bool) or not isinstance(days, int) or days <= 0:
+        raise ValueError('--days must be a positive integer')
+
+    now = _to_utc(store.clock())
+    all_sent = store.message_rows(state='sent')
+
+    tabs_by_recipient = {}
+    for row in all_sent:
+        key = row['recipient'].lower()
+        tabs_by_recipient.setdefault(key, set()).add(row['tab'] or '(none)')
+
+    blocked_cache = {}
+    undated = 0
+    selected = {}
+    candidates = [r for r in all_sent if not tab or r['tab'] == tab]
+
+    for row in candidates:
+        sent_raw = row['sent_at']
+        if not sent_raw:
+            undated += 1
+            continue
+        sent_dt = _to_utc(datetime.fromisoformat(sent_raw))
+        age_days = (now - sent_dt).total_seconds() / 86400
+        if age_days < days:
+            continue
+
+        key = row['recipient'].lower()
+        if key not in blocked_cache:
+            blocked_cache[key] = store.blocked_reason(key)
+        if blocked_cache[key] is not None:
+            continue
+
+        row_tab = row['tab'] or '(none)'
+        other_tabs = sorted(t for t in tabs_by_recipient.get(key, set()) if t != row_tab)
+        entry = {
+            'tab': row_tab,
+            'row': row['row_no'],
+            'recipient': row['recipient'],
+            'days_since_sent': int(age_days),
+            'opened': bool(row['opens_real']),
+            'tracking_enabled': bool(row['tracking_enabled']),
+            'other_tabs': other_tabs,
+            '_sent_dt': sent_dt,
+            '_id': row['id'],
+        }
+        prev = selected.get(key)
+        if prev is None or (entry['_sent_dt'], entry['_id']) < (prev['_sent_dt'], prev['_id']):
+            selected[key] = entry
+
+    items = sorted(selected.values(), key=lambda r: (r['_sent_dt'], r['_id']))
+    for item in items:
+        item.pop('_sent_dt', None)
+        item.pop('_id', None)
+
+    notes = []
+    if undated:
+        notes.append(f'{undated} sent message(s) have no send timestamp and were excluded')
+    if items and any(not r['tracking_enabled'] for r in items):
+        notes.append('some listed messages were sent without open tracking; opened may show no')
+    return items, notes
+
+
+def format_followups(items, notes):
+    """Format follow-up candidates as a plain-text table."""
+    if not items:
+        return 'No follow-ups due.\n' + ''.join(f'  note: {n}\n' for n in notes)
+
+    headers = ('TAB', 'ROW', 'RECIPIENT', 'DAYS', 'OPENED', 'NOTE')
+    rows = []
+    for item in items:
+        row_str = '-' if item['row'] is None else str(item['row'])
+        opened_str = 'yes' if item['opened'] else 'no'
+        note_str = f"also in: {', '.join(item['other_tabs'])}" if item['other_tabs'] else ''
+        rows.append((item['tab'], row_str, item['recipient'], str(item['days_since_sent']), opened_str, note_str))
+
+    widths = [max(len(h), *(len(r[i]) for r in rows)) for i, h in enumerate(headers)]
+    lines = ['  '.join(h.ljust(widths[i]) for i, h in enumerate(headers)).rstrip()]
+    for r in rows:
+        lines.append('  '.join(r[i].ljust(widths[i]) for i in range(len(headers))).rstrip())
+    if notes:
+        lines.append('')
+        lines += [f'  note: {n}' for n in notes]
+    return '\n'.join(lines) + '\n'
