@@ -105,5 +105,21 @@ Electron working sets in KiB for run 2, captured open and 500 ms after hiding th
 
 A separate headless Linux idle run measured the Python sidecar at 14,564 KiB RSS with
 the window open and hidden before the idle timer was added. The sidecar now has a
-five-minute idle timer; after six idle minutes no Python sidecar should remain. The shell
-still has no tray (D6b). Windows timings and physical display paint remain unmeasured.
+five-minute idle timer; after six idle minutes no Python sidecar should remain.
+Windows timings and physical display paint remain unmeasured.
+
+## Tray, single instance and Start with Windows
+
+- **Single instance:** `app.requestSingleInstanceLock()` ensures only one Polyspan desktop
+  instance runs. Launching a second instance opens/focuses the existing window and exits.
+- **Hidden start:** launching with `--hidden` creates only the system tray icon — no
+  `BrowserWindow` and no Python sidecar process are started until the user clicks
+  *Open Polyspan*.
+- **Close to tray:** closing the window hides it to the tray instead of exiting. Use *Quit*
+  from the tray menu to exit (preserving the active-job quit prompt).
+- **Start with Windows:** off by default and offered once after workspace set-up is ready.
+  Stored in `preferences.json` inside Electron's `userData` folder (never touches `.env` or
+  the safety locks). Uses Electron's per-user login item (`HKCU` Run key on Windows) with
+  `--hidden` and requires no administrator rights or Windows service.
+- **Uninstall cleanup:** installers should invoke `Polyspan.exe --uninstall` (or
+  `--remove-login-item`) to remove the login item and `preferences.json` cleanly.

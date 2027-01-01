@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import type { AppStatusResult } from "../../../contracts/ipc.generated.ts";
+import { DEFAULT_PREFERENCES, type AppPreferences } from "./bridge.ts";
 import { Query } from "./Query.tsx";
 
 type CheckId = AppStatusResult["checks"][number]["id"];
@@ -28,11 +30,103 @@ function CheckIcon({ id }: { id: CheckId }) {
   </svg>;
 }
 
+function StartupSettings({ ready }: { ready: boolean }) {
+  const [prefs, setPrefs] = useState<AppPreferences>({ ...DEFAULT_PREFERENCES });
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const bridge = window.polyspan;
+    if (typeof bridge?.getPreferences === "function") {
+      bridge.getPreferences().then(
+        value => {
+          if (active) {
+            setPrefs(value);
+            setLoaded(true);
+          }
+        },
+        () => {
+          if (active) setLoaded(true);
+        },
+      );
+    }
+    const unsubscribe = typeof bridge?.onPreferencesChanged === "function"
+      ? bridge.onPreferencesChanged(next => { if (active) setPrefs(next); })
+      : () => {};
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  async function toggle(enabled: boolean) {
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await window.polyspan.setStartWithWindows(enabled);
+      setPrefs(updated);
+    } catch {
+      setError("Could not update Start with Windows. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function dismiss() {
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await window.polyspan.dismissStartupPrompt();
+      setPrefs(updated);
+    } catch {
+      setError("Could not save preference. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!loaded) return null;
+
+  return <>
+    {ready && !prefs.startupPromptShown && <div className="banner startup-prompt" role="status">
+      <p>Start Polyspan quietly in the system tray when you sign in to Windows?</p>
+      <div className="setup-actions">
+        <button type="button" disabled={saving} onClick={() => void toggle(true)}>Turn on</button>
+        <button type="button" disabled={saving} onClick={() => void dismiss()}>Not now</button>
+      </div>
+    </div>}
+    <section>
+      <h2>Application</h2>
+      <div className="row">
+        <label className="toggle-label" htmlFor="start-with-windows">
+          <input
+            id="start-with-windows"
+            type="checkbox"
+            checked={prefs.startWithWindows}
+            disabled={saving}
+            onChange={event => void toggle(event.target.checked)}
+          />
+          <b>Start with Windows</b>
+        </label>
+        <span>Starts in the system tray without opening a window or Python.</span>
+        <span className={prefs.startWithWindows ? "good" : "attention"}>
+          {prefs.startWithWindows ? "On" : "Off"}
+        </span>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <p>Stored separately from your settings file. Safety locks are never changed.</p>
+    </section>
+  </>;
+}
+
 export default function Status() {
   return <Query read={read}>{({ ready, busy, checks, safety, env_file }) => <>
     {busy && <div className="banner" role="status">
       Another Polyspan job is running. This is normal during the scheduled refresh.
     </div>}
+    <StartupSettings ready={ready} />
     <section>
       <h2>{ready ? "Workspace ready" : "Setup required"}</h2>
       {!checks.length && <p>No checks available.</p>}

@@ -598,6 +598,28 @@ tbody tr:hover {
   color: var(--color-ink);
 }
 
+/* Application startup setting */
+.toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.toggle-label input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--color-ink);
+}
+
+.startup-prompt p {
+  margin: 0;
+  color: var(--color-ink);
+}
+
 /* Templates list + detail layout */
 .templates-layout {
   display: grid;

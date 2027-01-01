@@ -235,35 +235,68 @@ def import_installation(ctx: AppContext, source: str, progress: Callable[[dict],
                         _copy_file(os.path.join(src_dir, name), ctx.path(rel), rel, copied, skipped)
         progress({'stage': 'copying the database'})
         src_db = os.path.join(source, 'data', 'tracking.db')
+        staged_db: Optional[str] = None
         if os.path.isfile(src_db):
             dest_db = ctx.db_path
             if os.path.isfile(dest_db) and not _db_is_empty(dest_db):
                 skipped.append({'item': 'data/tracking.db', 'reason': 'the home already has a database with data'})
             else:
-                if os.path.isfile(dest_db):
-                    aside = f'{dest_db}.empty-before-import-{_stamp()}'
-                    os.replace(dest_db, aside)
-                    notes.append(f'The empty database that was there was kept as {os.path.basename(aside)}.')
                 os.makedirs(os.path.dirname(dest_db), exist_ok=True)
+                staged_db = f'{dest_db}.importing-{_stamp()}-{os.getpid()}'
                 src_uri = Path(src_db).resolve().as_uri() + '?mode=ro'
                 if not os.path.exists(src_db + '-wal'):
                     src_uri += '&immutable=1'
-                src = sqlite3.connect(src_uri, uri=True)
-                dst = sqlite3.connect(dest_db)
                 try:
-                    src.backup(dst)   # consistent copy even if the old installation is running
-                finally:
-                    dst.close()
-                    src.close()
+                    src = sqlite3.connect(src_uri, uri=True)
+                    dst = sqlite3.connect(staged_db)
+                    try:
+                        src.backup(dst)   # consistent copy even if the old installation is running
+                    finally:
+                        dst.close()
+                        src.close()
+                except BaseException:
+                    for sidecar in ('', '-wal', '-shm'):
+                        if os.path.exists(staged_db + sidecar):
+                            try:
+                                os.remove(staged_db + sidecar)
+                            except OSError:
+                                pass
+                    raise
                 copied.append('data/tracking.db')
         if os.path.isfile(os.path.join(source, '.env')):
             notes.append('Your .env file was NOT copied: the safety switches and other settings are yours to set. '
                          f'Copy the lines you need into {ctx.env_file} yourself.')
-        if 'data/tracking.db' in copied:
+        if staged_db is not None:
+            # Upgrade the staged copy BEFORE replacing dest_db so concurrent callers (such as jobs.get
+            # polling this worker) never observe an un-migrated database at ctx.db_path.
             progress({'stage': 'upgrading the copied database'})
-            report = prepare_database(ctx, acquire_lock=False)
-            if report['backup_path']:
-                notes.append(f'The copied database was upgraded; its pre-upgrade copy is {report["backup_path"]}.')
+            try:
+                report = migrate(staged_db)
+            except MigrationError as exc:
+                for sidecar in ('', '-wal', '-shm'):
+                    if os.path.exists(staged_db + sidecar):
+                        try:
+                            os.remove(staged_db + sidecar)
+                        except OSError:
+                            pass
+                raise AppError(f'The database was not changed: {exc}') from exc
+            dest_db = ctx.db_path
+            if os.path.isfile(dest_db):
+                aside = f'{dest_db}.empty-before-import-{_stamp()}'
+                os.replace(dest_db, aside)
+                notes.append(f'The empty database that was there was kept as {os.path.basename(aside)}.')
+            for sidecar in ('-wal', '-shm'):
+                if os.path.exists(dest_db + sidecar):
+                    try:
+                        os.remove(dest_db + sidecar)
+                    except OSError:
+                        pass
+            os.replace(staged_db, dest_db)
+            for sidecar in ('-wal', '-shm'):
+                if os.path.exists(staged_db + sidecar):
+                    os.replace(staged_db + sidecar, dest_db + sidecar)
+            if report.backup_path:
+                notes.append(f'The copied database was upgraded; its pre-upgrade copy is {report.backup_path}.')
     finally:
         if lock is not None:
             lock.release()
