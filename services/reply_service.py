@@ -78,5 +78,5 @@ class ReplyService:
             self.sheets.update_cell(self.sheet_id, tab, status_col, row_no, self.replied_value)
             return 'REPLIED_MARKED'
         except Exception as e:
-            logger.error(f"[{tab}] row {row_no}: could not mark reply: {e}")
+            logger.error(f"[{tab}] row {row_no}: could not mark reply: {type(e).__name__}")
             return 'REPLIED_MARK_FAILED'

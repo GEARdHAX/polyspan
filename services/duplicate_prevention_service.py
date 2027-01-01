@@ -42,4 +42,4 @@ class DuplicatePreventionService:
     def mark_sent(self, recipient, message_id):
         self.sent[recipient] = message_id
         self._save()
-        logger.info(f"Marked {recipient} as sent with message ID {message_id}")
+        logger.info(f"Recorded send with message ID {message_id}")

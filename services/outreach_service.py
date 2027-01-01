@@ -22,7 +22,7 @@ from email.errors import MessageError
 
 from googleapiclient.errors import HttpError
 
-from services.logger import get_logger
+from services.logger import get_logger, mask_email
 from services.paths import resolve
 
 logger = get_logger(__name__)
@@ -232,14 +232,16 @@ class OutreachService:
                 outcome = self.STATUS_OUTCOMES.get(current.casefold())
                 if outcome is None:
                     outcome = 'SKIP_UNKNOWN_STATUS'
-                    logger.warning(f"[{tab}] row {offset}: unrecognised Merge status {current!r}; left untouched")
+                    logger.warning(f"[{tab}] row {offset}: unrecognised Merge status; left untouched")
                 elif outcome == 'FLAG_BOUNCED':
-                    logger.warning(f"[{tab}] row {offset}: {to!r} BOUNCED - manual review needed, not resending")
+                    logger.warning(
+                        f"[{tab}] row {offset}: {mask_email(to)!r} BOUNCED - manual review needed, not resending"
+                    )
                 res.update(status=outcome, detail=current)
                 continue
             if not EMAIL_RE.match(to):
                 res.update(status='SKIP_INVALID_EMAIL', detail=to)
-                logger.warning(f"[{tab}] row {offset}: invalid recipient {to!r}")
+                logger.warning(f"[{tab}] row {offset}: invalid recipient {mask_email(to)!r}")
                 continue
             # Never contact an address that replied or bounced anywhere else (any tab, sheet or tracking DB).
             elsewhere = self._blocked.get(to.casefold())
@@ -247,7 +249,9 @@ class OutreachService:
                 elsewhere = self.store.blocked_reason(to)
             if elsewhere:
                 res.update(status=self.elsewhere_status(elsewhere), detail=elsewhere)
-                logger.warning(f"[{tab}] row {offset}: {to!r} is {elsewhere} in another tab/record; not sending")
+                logger.warning(
+                    f"[{tab}] row {offset}: {mask_email(to)!r} is {elsewhere} in another tab/record; not sending"
+                )
                 continue
             key = f"{tab}|{to.casefold()}" + (f"|resend{self.resend[1]}" if self.resend else '')
             if self.resend and self.dup.is_sent(key):
@@ -340,7 +344,8 @@ class OutreachService:
             if message:
                 (self.store.mark_uncertain if uncertain else self.store.release)(message['id'])
             res.update(status='SEND_FAILED', detail=type(e).__name__ + ': ' + str(e), uncertain=uncertain)
-            logger.error(f"[{tab}] row {offset}: send failed ({'UNCERTAIN - will not retry' if uncertain else 'not sent'}): {e}")
+            outcome = 'UNCERTAIN - will not retry' if uncertain else 'not sent'
+            logger.error(f"[{tab}] row {offset}: send failed ({outcome}): {type(e).__name__}")
             self.tracking.add_error(f"{tab} row {offset}: {type(e).__name__}")
             return
         self.dup.mark_sent(key, resp['id'])
@@ -349,7 +354,7 @@ class OutreachService:
             try:
                 self.store.finalize_sent(message['id'], resp['id'], resp.get('threadId'))
             except Exception as e:  # Gmail accepted it; the duplicate guard above already holds
-                logger.error(f"[{tab}] row {offset}: sent, but could not record in tracking DB: {e}")
+                logger.error(f"[{tab}] row {offset}: sent, but could not record in tracking DB: {type(e).__name__}")
         res['message_id'] = resp['id']
         # a re-send leaves the Merge status exactly as it is (the tracking DB records the new message)
         res['status'] = 'SENT' if self.resend else self._write_status(tab, status_col, offset, to, res, reconcile=False)
@@ -365,7 +370,7 @@ class OutreachService:
             return 'RECONCILED' if reconcile else 'SENT'
         except Exception as e:
             logger.error(f"[{tab}] row {row_number}: email sent but status update failed "
-                         f"(will not resend; rerun or `track sync --apply` to reconcile): {e}")
+                         f"(will not resend; rerun or `track sync --apply` to reconcile): {type(e).__name__}")
             res['detail'] = str(e)
             return 'SENT_STATUS_UPDATE_FAILED'
 

@@ -5,6 +5,7 @@ location follows the Polyspan home (services/paths.py) rather than the working d
 """
 import logging
 import os
+from logging.handlers import RotatingFileHandler
 
 from services.paths import home
 
@@ -16,18 +17,34 @@ def log_dir():
     return os.path.join(home(), 'logs')
 
 
+def mask_email(email):
+    """Hide the local part of an email address in log messages."""
+    local, _, domain = email.partition('@')
+    if not local or not domain or '@' in domain or any(c.isspace() for c in email):
+        return '***'
+    return f"{local[:1]}***@{domain}"
+
+
 def _configure():
     global _configured
     if _configured:
         return
     _configured = True
-    handlers = [logging.StreamHandler()]   # stderr: never stdout (the desktop protocol owns stdout)
+
+    handlers = [logging.StreamHandler()]
     try:
         os.makedirs(log_dir(), exist_ok=True)
-        # Not size-limited yet and addresses are not masked: that is starter issue 06.
-        handlers.append(logging.FileHandler(os.path.join(log_dir(), 'execution.log'), encoding='utf-8'))
+        handlers.append(
+            RotatingFileHandler(
+                os.path.join(log_dir(), 'execution.log'),
+                maxBytes=1_048_576,
+                backupCount=3,
+                encoding='utf-8',
+            )
+        )
     except OSError:
-        pass   # a read-only location must not stop the program; stderr still gets everything
+        pass   # Keep stderr available if the log directory is read-only.
+
     logging.basicConfig(level=logging.INFO, format=FORMAT, handlers=handlers)
 
 

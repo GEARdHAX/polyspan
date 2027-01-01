@@ -124,5 +124,5 @@ class BounceService:
                                     self.bounced_value if new == sp.BOUNCED else new)
             return 'MARKED'
         except Exception as e:
-            logger.error(f"[{tab}] row {row_no}: could not mark bounce: {e}")
+            logger.error(f"[{tab}] row {row_no}: could not mark bounce: {type(e).__name__}")
             return 'MARK_FAILED'
