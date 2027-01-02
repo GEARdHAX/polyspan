@@ -78,3 +78,39 @@ def test_report_populated_database(tmp_path):
     assert len(rows) == 1
     assert rows[0][1] == '2'
     assert 'Outreach Report: 0 sent, 0 pending.' not in proc.stdout
+
+
+def test_delivered_unconfirmed_is_never_negative_when_bounced_message_also_has_reply():
+    from services.reports import _summarise
+
+    rows = [
+        {
+            'tracking_enabled': 1,
+            'link_count': 0,
+            'opens_total': 1,
+            'opens_real': 1,
+            'clicks_total': 0,
+            'clicks_real': 0,
+            'replies': 1,
+            'bounces_perm': 1,
+            'bounces_temp': 0,
+        },
+        {
+            'tracking_enabled': 1,
+            'link_count': 0,
+            'opens_total': 0,
+            'opens_real': 0,
+            'clicks_total': 0,
+            'clicks_real': 0,
+            'replies': 0,
+            'bounces_perm': 0,
+            'bounces_temp': 0,
+        },
+    ]
+
+    summary = _summarise(rows, {'bounce': True, 'reply': True})
+
+    assert summary['sent'] == 2
+    assert summary['delivered_confirmed'] == 1
+    assert summary['bounced'] == 1
+    assert summary['delivered_unconfirmed'] == 1

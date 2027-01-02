@@ -44,11 +44,12 @@ def _summarise(rows, ingested):
     perm = [r for r in rows if r['bounces_perm']]
     temp = [r for r in rows if r['bounces_temp'] and not r['bounces_perm']]
     confirmed = [r for r in rows if r['opens_real'] or r['clicks_real'] or r['replies']]
+    unconfirmed = [r for r in rows if not (r['opens_real'] or r['clicks_real'] or r['replies'] or r['bounces_perm'])]
     return {
         'sent': len(rows),
         'untracked': len(rows) - len(tracked),
         'delivered_confirmed': len(confirmed),
-        'delivered_unconfirmed': len(rows) - len(confirmed) - len(perm),
+        'delivered_unconfirmed': len(unconfirmed),
         'opens_raw': sum(r['opens_total'] for r in tracked),
         'opens_real': sum(r['opens_real'] for r in tracked),
         'unique_opens': len(opened),
