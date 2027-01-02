@@ -38,6 +38,7 @@ Anything marked **writes** changes the Google Sheet or a local file; everything 
 | `python run.py preview` | Read-only list of every row and what would happen to it. |
 | `python run.py preview --full 1` | Also print the full rendered email (subject, body, attachment) for the first row of each tab. |
 | `python run.py preview --only "01 - HR and Recruiter:58"` | Preview one row. |
+| `python run.py render --template founder --data row.json` | Offline: render `<name>_subject.txt` and `<name>.txt` from `TEMPLATES_DIR` using a JSON object or single-row CSV (`--examples` uses `templates/examples/`). Needs no Google setup. |
 
 Every real send first takes the run lock, refreshes replies/bounces, and re-checks each recipient right before
 sending. If any of that fails, **nothing is sent** (`NOT SENDING: ...`).
@@ -138,6 +139,7 @@ Use the full path in a normal prompt: `"C:\Program Files\Tailscale\tailscale.exe
 | `--ignore-window` | `send`, `daily --send`, `resend --apply` | Send outside `SEND_WINDOW`, for this run only. |
 | `--only "TAB:ROW"` | `preview`, `send` | Process one Sheet row only. |
 | `--full N` | `preview` | Print N full emails per tab. |
+| `--template NAME`, `--data PATH`, `--examples` | `render` | Offline template preview from JSON/single-row CSV (use `--examples` for `templates/examples/`). |
 | `--apply` | `track ingest/sync`, `colors`, `replies`, `bounces`, `track test-email` | Actually write/send. Without it, commands only preview. |
 | `--days N` | `daily`, `send`, `refresh`, `track ingest`, `replies`, `bounces` | How far back to look in Gmail (default 45). |
 | `--by`, `--tab`, `--campaign`, `--recipient`, `--since`, `--until` | `track report` | Group and filter the report. |
