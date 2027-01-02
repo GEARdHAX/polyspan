@@ -193,7 +193,7 @@ def inspect_sheet(ctx: AppContext, conn: Optional[sqlite3.Connection], url: str,
 
 
 # -- explicit import of an existing installation -----------------------------------------------------------------------
-FILES = ('credentials.json', 'token.json', 'tab_mapping.json', os.path.join('logs', 'tracking.json'))
+FILES = ('credentials.json', 'tab_mapping.json', os.path.join('logs', 'tracking.json'))
 
 
 def _db_is_empty(path: str) -> bool:
@@ -224,6 +224,9 @@ def import_installation(ctx: AppContext, source: str, progress: Callable[[dict],
     lock = _run_lock(ctx) if acquire_lock else None
     try:
         progress({'stage': 'copying files'})
+        if os.path.isfile(os.path.join(source, 'token.json')):
+            skipped.append({'item': 'token.json', 'reason': 'Sign in again to use Windows Credential Manager.'})
+            notes.append('Legacy token.json left untouched. Remove it manually after verifying the new sign-in.')
         for rel in FILES:
             _copy_file(os.path.join(source, rel), ctx.path(rel), rel, copied, skipped)
         for folder, suffix in (('templates', '.txt'), ('assets', '.pdf')):

@@ -25,13 +25,9 @@ The saved Google token has expired or been revoked, or the token does not includ
 
 **What to do**
 
-Run an interactive command, such as:
-
-```bash
-python run.py tabs
-```
-
-Complete Google's sign-in and consent flow if prompted. Then retry the command that failed. Do not share `token.json` or your Google credentials.
+If the grant expired, run `python run.py sign-out` first. Run `python run.py replies` in preview mode
+as the scheduled task's Windows user and complete Google's sign-in and consent flow. Then retry the command
+that failed. Do not share legacy token files or your Google credentials.
 
 ## 2. Gmail rate limit or incomplete Gmail lookup
 

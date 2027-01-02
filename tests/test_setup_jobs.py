@@ -182,7 +182,9 @@ def test_import_installation_copies_skips_preserves_source_and_never_copies_env(
         "upgrading the copied database",
     ]
     assert "credentials.json" in result["copied"]
-    assert "token.json" in result["copied"]
+    assert "token.json" not in result["copied"]
+    assert not Path(ctx.token_file).exists()
+    assert any(item["item"] == "token.json" for item in result["skipped"])
     assert "tab_mapping.json" in result["copied"]
     assert "logs/tracking.json" in result["copied"]
     assert "templates/intro_subject.txt" in result["copied"]

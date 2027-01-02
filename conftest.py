@@ -26,3 +26,18 @@ def _never_send_a_real_email(request, monkeypatch):
         raise AssertionError('a test tried to send a real email through GmailService.send_email')
 
     monkeypatch.setattr(GmailService, 'send_email', blocked)
+
+
+@pytest.fixture(autouse=True)
+def fake_vault(monkeypatch):
+    """Even on Windows, never use the developer's credential store."""
+    from unittest.mock import Mock
+    from services import token_store
+
+    entries = {}
+    vault = Mock()
+    vault.get_password.side_effect = lambda service, user: entries.get((service, user))
+    vault.set_password.side_effect = lambda service, user, value: entries.update({(service, user): value})
+    vault.delete_password.side_effect = lambda service, user: entries.pop((service, user))
+    monkeypatch.setattr(token_store, '_backend', lambda: vault)
+    return vault

@@ -14,7 +14,7 @@ When you sign in with Google, Polyspan asks for access to:
 
 ## What happens to the data
 - All processing happens on your own computer.
-- Data is stored only in your own Google account and in local files on your computer.
+- Data is stored only in your own Google account and on your computer, including Windows Credential Manager.
 - The app does **not** sell, share, transfer or disclose Google user data to anyone, and it does not use it
   for advertising or to train any model.
 - Optional open and click tracking uses a small image and redirect link served from an address you control.
@@ -23,7 +23,7 @@ When you sign in with Google, Polyspan asks for access to:
 
 ## Retention and deletion
 Data stays until you delete it. You can revoke the app's access at any time at
-https://myaccount.google.com/permissions and delete the local files (`data/`, `logs/`, `token.json`).
+https://myaccount.google.com/permissions and run `python run.py sign-out` to remove the saved Windows credential. Delete any local files (`data/`, `logs/`, `token.json`).
 
 ## Google API Services User Data Policy
 Polyspan's use and transfer of information received from Google APIs adheres to the

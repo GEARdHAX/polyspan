@@ -1,6 +1,6 @@
 """Where Polyspan keeps its files.
 
-Every file Polyspan reads or writes on its own (env file, Google client and token, templates, `tab_mapping.json`,
+Every file Polyspan reads or writes on its own (env file, Google client, templates, `tab_mapping.json`,
 `data/`, `logs/`, the run lock) lives in ONE folder, the Polyspan home:
 
 * `POLYSPAN_HOME` set   -> that folder. The desktop app sets it to `%APPDATA%\\Polyspan`.

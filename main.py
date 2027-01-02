@@ -5,6 +5,7 @@ import json
 import sys
 from config import (GOOGLE_SHEET_ID, GOOGLE_CREDENTIALS_FILE, GMAIL_TOKEN_FILE, RESUME_PATH, DRY_RUN,
                     ENABLE_EMAIL_SENDING, TEMPLATES_DIR)
+from services import token_store
 from services.logger import get_logger
 from services.tracking_service import TrackingService
 from services.email_template_service import EmailTemplateService
@@ -29,8 +30,11 @@ def validate_configs():
     if not os.path.exists(GOOGLE_CREDENTIALS_FILE):
         errors.append(f"Credentials file not found: {GOOGLE_CREDENTIALS_FILE}")
 
-    if not os.path.exists(GMAIL_TOKEN_FILE):
-        errors.append(f"Token file not found: {GMAIL_TOKEN_FILE}")
+    try:
+        if token_store.load(GMAIL_TOKEN_FILE) is None:
+            errors.append("Google sign-in missing. Sign in interactively first.")
+    except token_store.StorageError as exc:
+        errors.append(str(exc))
 
     if not os.path.exists(RESUME_PATH):
         errors.append(f"Resume file not found: {RESUME_PATH}")
@@ -223,7 +227,10 @@ def print_results(results, full=0):
 
 def main():
     parser = argparse.ArgumentParser(description="Email Outreach Automation CLI")
-    parser.add_argument('mode', choices=['preview', 'send', 'report', 'validate', 'tabs', 'fix-headers', 'replies', 'bounces', 'track', 'colors', 'refresh', 'daily', 'resend', 'clear-bounced', 'db'], help="Execution mode")
+    parser.add_argument('mode', choices=[
+        'sign-out', 'preview', 'send', 'report', 'validate', 'tabs', 'fix-headers', 'replies', 'bounces', 'track',
+        'colors', 'refresh', 'daily', 'resend', 'clear-bounced', 'db',
+    ], help="Execution mode")
     parser.add_argument('sub', nargs='?', help='track: init|serve|ingest|sync|report|uncertain|resolve')
     parser.add_argument('--full', type=int, default=0, metavar='N',
                         help="preview: print complete rendered emails for the first N previewable rows per tab")
@@ -252,6 +259,14 @@ def main():
     if args.only:
         tab_name, _, row_no = args.only.rpartition(':')
         only = (tab_name, int(row_no))
+
+    if args.mode == 'sign-out':
+        try:
+            token_store.delete(GMAIL_TOKEN_FILE)
+        except token_store.StorageError as exc:
+            raise SystemExit(str(exc)) from None
+        print('Local Google sign-in removed. Any legacy token.json was left untouched.')
+        return
 
     if args.mode == 'validate':
         logger.info("Validating configurations...")
