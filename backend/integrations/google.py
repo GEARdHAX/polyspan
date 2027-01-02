@@ -20,21 +20,18 @@ def clients(ctx: AppContext, *, interactive: bool = False):
         from backend.integrations.demo_google import demo_clients
 
         return demo_clients(ctx.home)
-    from google.auth.exceptions import RefreshError
-
     from services.gmail_service import AuthRequired, GmailService
     from services.google_sheets_service import GoogleSheetsService
+    from services.token_store import StorageError
 
     if not client_configured(ctx)['ok']:
         raise AuthRequiredError('No Google OAuth client is set up yet. Import your credentials.json first.')
-    if not interactive and not os.path.isfile(ctx.token_file):
-        raise AuthRequiredError('Not signed in to Google yet. Use "Sign in with Google" on the start screen.')
     try:
         gmail = GmailService(ctx.credentials_file, ctx.token_file, scopes=SCOPES_WITH_READ, interactive=interactive)
     except AuthRequired as exc:
         raise AuthRequiredError('The Google sign-in expired or lacks a permission. Sign in again.') from exc
-    except RefreshError as exc:
-        raise AuthRequiredError('Google refused the saved sign-in (it may have been revoked). Sign in again.') from exc
+    except StorageError as exc:
+        raise AuthRequiredError(str(exc)) from None
     return gmail, GoogleSheetsService(gmail.creds)
 
 
@@ -51,17 +48,20 @@ def client_configured(ctx: AppContext) -> dict:
 
 
 def sign_in_state(ctx: AppContext) -> dict:
-    """Is there a saved sign-in with every scope the app needs? Reads only the scope list, never a token."""
+    """Report only sign-in and scope flags to the desktop."""
     if ctx.demo:
         return {'signed_in': True, 'scopes_ok': True, 'demo': True}
-    path = ctx.token_file
-    if not os.path.isfile(path):
-        return {'signed_in': False, 'scopes_ok': False, 'demo': False}
+    from services import token_store
+
     try:
-        granted = set(json.loads(_read_small(path)).get('scopes') or [])
-    except (OSError, ValueError, AttributeError):
-        return {'signed_in': False, 'scopes_ok': False, 'demo': False}
-    return {'signed_in': True, 'scopes_ok': set(SCOPES_WITH_READ) <= granted, 'demo': False}
+        client_id = json.loads(_read_small(ctx.credentials_file))['installed']['client_id']
+        saved = token_store.load(ctx.token_file)
+        if saved and client_id != saved['client_id']:
+            saved = None
+    except (token_store.StorageError, OSError, ValueError, KeyError, TypeError):
+        saved = None
+    return {'signed_in': bool(saved), 'scopes_ok': bool(saved and set(SCOPES_WITH_READ) <= set(saved['scopes'])),
+            'demo': False}
 
 
 def check_client_json(text: str) -> list[str]:

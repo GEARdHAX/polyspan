@@ -2,7 +2,6 @@
 import ast
 import contextlib
 import io
-import json
 import os
 import re
 import shutil
@@ -555,12 +554,10 @@ class ScheduledJobTests(Env):
     def test_unattended_gmail_login_never_opens_a_browser(self):
         d = tempfile.mkdtemp()
         token = os.path.join(d, 'token.json')
-        with open(token, 'w') as f:
-            json.dump({'scopes': SCOPES}, f)             # token lacks gmail.readonly
-        with mock.patch('services.gmail_service.Credentials') as C, \
-                mock.patch('services.gmail_service.InstalledAppFlow') as F, \
-                mock.patch('services.gmail_service.build'):
-            C.from_authorized_user_file.return_value = mock.MagicMock(valid=True)
+        from services import token_store
+        from google.oauth2.credentials import Credentials
+        token_store.save(token, Credentials(None, refresh_token='fake', client_id='id', scopes=SCOPES))
+        with mock.patch('services.gmail_service.InstalledAppFlow') as F:
             with self.assertRaises(AuthRequired):
                 from services.gmail_service import SCOPES_WITH_READ
                 GmailService('credentials.json', token, scopes=SCOPES_WITH_READ, interactive=False)

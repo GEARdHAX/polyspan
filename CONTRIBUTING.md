@@ -88,7 +88,7 @@ pip install -r requirements-dev.txt
   set POLYSPAN_HOME=C:\path\to\polyspan-dev        # PowerShell: $env:POLYSPAN_HOME="C:\path\to\polyspan-dev"
   export POLYSPAN_HOME=~/polyspan-dev               # Linux/macOS
   ```
-  Polyspan then reads `.env`, `credentials.json`, `token.json`, templates and `tab_mapping.json` from that folder, and
+  Polyspan then reads `.env`, `credentials.json`, templates and `tab_mapping.json` from that folder, and
   writes its database, lock and logs there. Without `POLYSPAN_HOME` the project folder is used.
 - Or copy `.env.dev.example` to `.env.dev` (sending and tracking are off) and run commands through `dev.cmd` on
   Windows.

@@ -154,7 +154,7 @@ python run.py validate     # checks your configuration and shows the two safety 
 python run.py db status    # shows the local database version (works offline)
 ```
 
-On a fresh clone, `validate` reports that `GOOGLE_SHEET_ID`, `credentials.json`, `token.json` and the resume file
+On a fresh clone, `validate` reports that `GOOGLE_SHEET_ID`, `credentials.json`, Google sign-in and the resume file
 are missing. That is expected: nothing is configured yet.
 
 ### 4. What needs Google
@@ -181,7 +181,7 @@ URL. Leave the two safety locks as they are.
 |---|---|---|
 | `GOOGLE_SHEET_ID` | The spreadsheet to read | none |
 | `GOOGLE_CREDENTIALS_FILE` | Your OAuth client file | `credentials.json` |
-| `GMAIL_TOKEN_FILE` | Created automatically at first sign-in | `token.json` |
+| `GMAIL_TOKEN_FILE` | Profile identifier only. Keep this path stable | `token.json` |
 | `RESUME_PATH` | File attached on tabs with `"attach_resume": true` | `assets/resume.pdf` |
 | `TEMPLATES_DIR` | Folder with your templates | `templates` |
 | `DRY_RUN` | Safety lock 1. `true` means nothing is sent | `true` |
@@ -194,7 +194,7 @@ URL. Leave the two safety locks as they are.
 
 </details>
 
-**2. Choose where your files live** (optional). By default, `.env`, `credentials.json`, `token.json`, your templates,
+**2. Choose where your files live** (optional). By default, `.env`, `credentials.json`, your templates,
 `tab_mapping.json`, `data/` and `logs/` live in the project folder. Set `POLYSPAN_HOME` to keep them in another
 folder.
 
@@ -225,14 +225,28 @@ Google Cloud project, and you download `credentials.json` yourself.
 3. Configure the **OAuth consent screen** (External, Testing), and add your own Google account as a test user.
 4. Create an **OAuth client ID** of type **Desktop app**, download the JSON file and save it as `credentials.json`
    in your Polyspan home.
-5. Run `python run.py tabs`. A browser window asks you to sign in, and `token.json` is created automatically.
+5. Run `python run.py tabs`. Sign in through the browser. Python saves refresh credentials in Windows Credential Manager.
 
 Permissions Polyspan requests:
 - send email;
 - read and write your spreadsheets (to write statuses);
 - read Gmail (to detect replies and bounces).
 
-In Testing mode, Google ends the sign-in after **7 days**. Run `python run.py tabs` again to sign in.
+In Testing mode, Google ends the sign-in after **7 days**. For a revoked or expired grant,
+run `python run.py sign-out` and sign in again.
+
+**Upgrading from token.json on Windows**
+
+Existing files are ignored and never copied or deleted. Sign in once through the desktop app
+or use `python run.py replies` (preview) to grant the read permission needed by scheduled refresh.
+Use the same Windows user, Polyspan home and `GMAIL_TOKEN_FILE` setting as the scheduled task.
+After verifying the new sign-in, remove any old plaintext token files yourself, including copies
+in previous installations. Until removed, those files still contain sensitive credentials.
+
+Keep `credentials.json` in place. It supplies the OAuth client secret during refresh.
+The access token stays in memory. If Windows Credential Manager is unavailable, Google operations
+fail without a file fallback. Other operating systems can run the offline tests.
+Use `python run.py sign-out` to remove the local saved sign-in. This does not revoke access at Google.
 
 `credentials.json` and `token.json` are git-ignored. Never commit or share them.
 

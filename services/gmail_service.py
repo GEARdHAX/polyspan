@@ -11,6 +11,7 @@ from email.header import Header
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from services.google_scopes import READ_SCOPE, SCOPES, SCOPES_WITH_READ  # noqa: F401
+from services import token_store
 from services.logger import get_logger
 
 logger = get_logger(__name__)
@@ -22,26 +23,34 @@ class AuthRequired(RuntimeError):
 class GmailService:
     def __init__(self, credentials_file, token_file, scopes=None, interactive=True):
         scopes = list(scopes or SCOPES)
-        self.creds = None
-        if os.path.exists(token_file):
-            self.creds = Credentials.from_authorized_user_file(token_file, scopes)
-            try:
-                with open(token_file) as f:
-                    granted = set(json.load(f).get('scopes') or [])
-            except (OSError, ValueError):
-                granted = set()
-            if not set(scopes) <= granted:
-                self.creds = None  # a newly required scope: ask for consent again
-        if not self.creds or not self.creds.valid:
-            if self.creds and self.creds.expired and self.creds.refresh_token:
-                self.creds.refresh(Request())
+        try:
+            saved = token_store.load(token_file)
+            if saved and set(scopes) <= set(saved['scopes']):
+                with open(credentials_file, encoding='utf-8') as client_file:
+                    client = json.load(client_file)['installed']
+                if client['client_id'] != saved['client_id']:
+                    saved = None
             else:
-                if not interactive:  # unattended jobs must fail, never wait for a browser consent
-                    raise AuthRequired('Google sign-in expired or missing a scope; run a command interactively once')
+                saved = None
+
+            if saved:
+                # google-auth supplies Google's fixed token endpoint. Never persist the client secret.
+                self.creds = Credentials.from_authorized_user_info(
+                    {**saved, 'client_secret': client['client_secret']}, scopes=scopes)
+                self.creds.refresh(Request())
+                if self.creds.refresh_token != saved['refresh_token']:
+                    token_store.save(token_file, self.creds)
+            else:
+                if not interactive:
+                    raise AuthRequired('Google sign-in required. Run an interactive command first.')
                 flow = InstalledAppFlow.from_client_secrets_file(credentials_file, scopes)
                 self.creds = flow.run_local_server(port=0)
-            with open(token_file, 'w') as token:
-                token.write(self.creds.to_json())
+                token_store.save(token_file, self.creds)
+        except (AuthRequired, token_store.StorageError):
+            raise
+        except Exception:
+            # OAuth and file parser exceptions can include response bodies or client details.
+            raise AuthRequired('Google authentication failed. Check the client and sign in again.') from None
         self.service = build('gmail', 'v1', credentials=self.creds)
 
     def send_email(self, to, subject, body, attachment_path=None, subtype='html', html_body=None):

@@ -376,16 +376,20 @@ class ScopeConsentTests(unittest.TestCase):
     def make(self, granted):
         d = tempfile.mkdtemp()
         token = os.path.join(d, 'token.json')
-        with open(token, 'w') as f:
-            json.dump({'scopes': granted}, f)
-        flow_creds = mock.MagicMock(valid=True)
-        flow_creds.to_json.return_value = json.dumps({'scopes': list(SCOPES_WITH_READ)})
-        with mock.patch('services.gmail_service.Credentials') as C, \
+        from services import token_store
+        from google.oauth2.credentials import Credentials
+
+        client = os.path.join(d, 'credentials.json')
+        with open(client, 'w') as f:
+            json.dump({'installed': {'client_id': 'id', 'client_secret': 'fake'}}, f)
+        creds = Credentials(None, refresh_token='fake', client_id='id', scopes=granted)
+        token_store.save(token, creds)
+        flow_creds = Credentials('fake', refresh_token='new', client_id='id', scopes=self.scopes)
+        with mock.patch.object(Credentials, 'refresh'), \
                 mock.patch('services.gmail_service.InstalledAppFlow') as F, \
-                mock.patch('services.gmail_service.build') as B:
-            C.from_authorized_user_file.return_value = mock.MagicMock(valid=True)
+                mock.patch('services.gmail_service.build'):
             F.from_client_secrets_file.return_value.run_local_server.return_value = flow_creds
-            GmailService('credentials.json', token, scopes=self.scopes)
+            GmailService(client, token, scopes=self.scopes)
         return F, token
 
     scopes = SCOPES_WITH_READ
@@ -394,7 +398,8 @@ class ScopeConsentTests(unittest.TestCase):
         F, token = self.make(SCOPES)
         F.from_client_secrets_file.assert_called_once()
         self.assertEqual(F.from_client_secrets_file.call_args[0][1], list(SCOPES_WITH_READ))
-        self.assertIn('gmail.readonly', open(token).read())
+        from services import token_store
+        self.assertEqual(token_store.load(token)['scopes'], list(SCOPES_WITH_READ))
 
     def test_existing_grant_is_reused_without_prompting(self):
         F, _ = self.make(SCOPES_WITH_READ)

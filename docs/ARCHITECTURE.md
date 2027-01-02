@@ -99,8 +99,9 @@ flowchart LR
 
 ## 4. Gmail authentication
 
-`services/gmail_service.py`: OAuth "installed app" flow. `credentials.json` (OAuth client) and
-`token.json` (user token) are local files. Scopes are `SCOPES` (send + Sheets) or `SCOPES_WITH_READ`
+`services/gmail_service.py`: OAuth "installed app" flow. The OAuth client stays in `credentials.json`.
+`services/token_store.py` uses Windows Credential Manager for the refresh token, client ID, scopes and account.
+The resolved token path identifies the credential without reading a file. Scopes are `SCOPES` (send + Sheets) or `SCOPES_WITH_READ`
 (adds Gmail read-only, needed for replies and bounces). With `interactive=False` (scheduled jobs) a
 missing or expired token raises `AuthRequired` instead of opening a browser. The Sheets client reuses the
 same credentials object.
