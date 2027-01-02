@@ -337,6 +337,22 @@ class RunLockTests(unittest.TestCase):
                 child.kill()
 
 
+    def test_holder_reads_cleanly_after_shorter_pid_reuses_lock_file(self):
+        p = os.path.join(tempfile.mkdtemp(), 'x.lock')
+        lock = RunLock(p)
+        with mock.patch('services.run_lock.os.getpid', return_value=123456789):
+            self.assertTrue(lock.acquire())
+            lock.release()
+        with mock.patch('services.run_lock.os.getpid', return_value=42):
+            self.assertTrue(lock.acquire())
+            try:
+                holder = RunLock(p).holder()
+                self.assertEqual(holder.get('pid'), 42)
+                self.assertTrue(holder.get('since'))
+            finally:
+                lock.release()
+
+
 class ConcurrencyAndDuplicateTests(Env):
     def test_send_is_refused_while_another_job_holds_the_lock(self):
         sheets, gmail = FakeSheetsRW(sheet_data()), CampaignGmail()

@@ -57,9 +57,12 @@ class RunLock:
             fd = os.open(self.path, os.O_RDWR | os.O_CREAT)
             if self._try_lock(fd):
                 self._fd = fd
-                info = json.dumps({'pid': os.getpid(), 'since': datetime.now(timezone.utc).isoformat(timespec='seconds')})
+                payload = json.dumps(
+                    {'pid': os.getpid(), 'since': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+                ).encode()
                 os.lseek(fd, 1, os.SEEK_SET)
-                os.write(fd, info.encode())
+                os.write(fd, payload)
+                os.ftruncate(fd, 1 + len(payload))
                 return True
             os.close(fd)
             if time.monotonic() >= deadline:
