@@ -252,10 +252,69 @@ def print_results(results, full=0):
                 print(r['body'])
                 print("    --------------")
 
+def handle_render(args, examples_dir=None):
+    """Render a text-file template (or templates/examples/) offline without Gmail or Sheets."""
+    if not args.template and not args.examples:
+        print("error: pass --template NAME or --examples", file=sys.stderr)
+        return 2
+
+    templates_dir = examples_dir or os.path.join(BASE_DIR, 'templates', 'examples') if args.examples else TEMPLATES_DIR
+    svc = EmailTemplateService(templates_dir)
+
+    if args.data:
+        try:
+            values = EmailTemplateService.load_render_data(args.data)
+        except (OSError, ValueError, csv.Error) as e:
+            print(f"error: could not read data file {args.data}: {e}", file=sys.stderr)
+            return 2
+    else:
+        values = {}
+
+    if args.template:
+        names = [args.template]
+    else:
+        names = svc.template_names()
+        if not names:
+            print(f"error: no templates found in {templates_dir}", file=sys.stderr)
+            return 1
+
+    rendered = []
+    for name in names:
+        try:
+            result = svc.render_pair(name, values)
+        except (FileNotFoundError, ValueError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        rendered.append(result)
+
+    had_missing = False
+    printed = 0
+    for item in rendered:
+        if item['missing']:
+            had_missing = True
+            print(
+                f"[{item['template']}] missing or invalid placeholders: {', '.join(item['missing'])}",
+                file=sys.stderr,
+            )
+            continue
+        if printed > 0:
+            print()
+        print(f"Template: {item['template']}")
+        print(f"Subject: {item['subject']}")
+        print()
+        print(item['body'])
+        printed += 1
+
+    return 1 if had_missing else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="Email Outreach Automation CLI")
-    parser.add_argument('mode', choices=['preview', 'send', 'report', 'followups', 'validate', 'tabs', 'fix-headers', 'replies', 'bounces', 'track', 'colors', 'refresh', 'daily', 'resend', 'clear-bounced', 'db'], help="Execution mode")
+    parser.add_argument('mode', choices=['preview', 'render', 'send', 'report', 'followups', 'validate', 'tabs', 'fix-headers', 'replies', 'bounces', 'track', 'colors', 'refresh', 'daily', 'resend', 'clear-bounced', 'db'], help="Execution mode")
     parser.add_argument('sub', nargs='?', help='track: init|serve|ingest|sync|report|uncertain|resolve')
+    parser.add_argument('--template', help='render: template name (e.g. founder)')
+    parser.add_argument('--data', metavar='PATH', help='render: JSON object or single-row CSV with placeholder values')
+    parser.add_argument('--examples', action='store_true', help='render: use templates/examples/')
     parser.add_argument('--full', type=int, default=0, metavar='N',
                         help="preview: print complete rendered emails for the first N previewable rows per tab")
     parser.add_argument('--only', metavar='"TAB NAME:ROW"',
@@ -292,7 +351,10 @@ def main():
         tab_name, _, row_no = args.only.rpartition(':')
         only = (tab_name, int(row_no))
 
-    if args.mode == 'validate':
+    if args.mode == 'render':
+        sys.exit(handle_render(args))
+
+    elif args.mode == 'validate':
         logger.info("Validating configurations...")
         errors = validate_configs()
 

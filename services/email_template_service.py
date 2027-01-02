@@ -1,5 +1,7 @@
-import re
+import csv
+import json
 import os
+import re
 from services.logger import get_logger
 
 logger = get_logger(__name__)
@@ -103,3 +105,53 @@ class EmailTemplateService:
         if leftover:  # a cell value itself contained {{...}}
             return None, leftover
         return rendered, None
+
+    @staticmethod
+    def load_render_data(path):
+        """Load placeholder values from a JSON object file or a single-row CSV file."""
+        if path.lower().endswith('.csv'):
+            with open(path, 'r', encoding='utf-8-sig', newline='') as f:
+                reader = csv.DictReader(f)
+                if not reader.fieldnames:
+                    raise ValueError("CSV data file has no header row")
+                rows = list(reader)
+            if len(rows) != 1:
+                raise ValueError(f"CSV data file must contain one row (found {len(rows)})")
+            row = rows[0]
+            if None in row:
+                raise ValueError("CSV data row has extra columns without headers")
+            return {k: ('' if v is None else v) for k, v in row.items()}
+
+        with open(path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("JSON data file must contain an object mapping placeholders to values")
+        values = {}
+        for key, value in data.items():
+            if isinstance(value, (dict, list)):
+                raise ValueError(f"placeholder {key!r} must map to a scalar value")
+            values[str(key)] = '' if value is None else value
+        return values
+
+    def template_names(self):
+        """Return sorted base template names found in templates_dir."""
+        if not os.path.isdir(self.templates_dir):
+            return []
+        return [
+            filename[:-4]
+            for filename in sorted(os.listdir(self.templates_dir))
+            if filename.endswith('.txt')
+            and not filename.endswith('_subject.txt')
+            and os.path.isfile(os.path.join(self.templates_dir, filename))
+        ]
+
+    def render_pair(self, name, values):
+        """Render `<name>_subject.txt` and `<name>.txt` using render_strict."""
+        if not name or '/' in name or '\\' in name or name in ('.', '..'):
+            raise ValueError(f"invalid template name: {name!r}")
+        subject_text = self.load_template(f"{name}_subject", 'txt')
+        body_text = self.load_template(name, 'txt')
+        subject, miss_subject = self.render_strict(subject_text, values)
+        body, miss_body = self.render_strict(body_text, values)
+        missing = list(dict.fromkeys((miss_subject or []) + (miss_body or [])))
+        return {'template': name, 'subject': subject, 'body': body, 'missing': missing}
